@@ -1344,14 +1344,18 @@
       sc.limitTemp = -70;
     });
 
-    // Re-solidify frost fractures
-    frostFractures.forEach((f) => {
-      f.state = 'solid';
-      f.timer = 0;
-      f.crackLevel = 0;
-      f.shake = 0;
-      f.regrow = 1;
-    });
+    // Stage 2: More challenging brittle frost fractures with carefully designed safe routes
+    // Safe Route A (Lower): Container tops -> Floor -> Center platform
+    // Safe Route B (Upper): Left container -> High metallic catwalk (222) -> Right platform
+    frostFractures = [
+      { x: 408, y: 478, w: 84, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 788, y: 478, w: 84, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 408, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 776, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 452, y: 222, w: 84, h: 14, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 744, y: 222, w: 84, h: 14, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 600, y: 312, w: 80, h: 14, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+    ];
 
     audio.playCycleUp();
     showCycleBanner('STAGE 2 · THERMAL LABYRINTH');

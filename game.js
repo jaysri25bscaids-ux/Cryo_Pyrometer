@@ -419,6 +419,7 @@
   let selectedFilamentIndex = -1;
   let selectedLaunchAngle = 0;
   let pyrometerSynced = false;
+  let stage1Completed = false;
   let angledBumpers = [];
   let launchedFilaments = [];
   let kilnZones = [];
@@ -1155,6 +1156,7 @@
     launchedFilaments = [];
     selectedFilamentIndex = -1;
     pyrometerSynced = false;
+    stage1Completed = false;
     pyrometerArray = [
       {
         id: 'CH-1',
@@ -2032,6 +2034,21 @@
         }
       } else {
         sc.damaged = sc.integrity < 70;
+      }
+    }
+
+    // Check Stage 1 completion: all kiln zones regulated & no fragile storage core overheated/shattered
+    if (!stage1Completed && cycle === 1 && kilnZones.length > 0 && storageCores.length > 0) {
+      const allKilnsRegulated = kilnZones.every((k) => k.state === 'REGULATED');
+      const allCoresSafe = storageCores.every((c) => !c.shattered && c.temp <= c.limitTemp);
+      if (allKilnsRegulated && allCoresSafe) {
+        stage1Completed = true;
+        score += 750;
+        audio.playCycleUp();
+        showCycleBanner('STAGE 1 COMPLETE · +750');
+        spawnBurst(ARENA.cx, ARENA.cy, 36, '#69ff9c', 220, 0.75, 4.2);
+        spawnBurst(ARENA.cx, ARENA.cy, 24, '#54e8ff', 180, 0.65, 3.6);
+        addFloatingText(ARENA.cx, ARENA.cy - 24, 'ALL KILNS REGULATED!', '#69ff9c');
       }
     }
 

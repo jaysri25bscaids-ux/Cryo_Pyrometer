@@ -1899,6 +1899,7 @@
             target.mismatchFlash = 1;
             triggerShake(4, 0.12);
             audio.playTone({ freq: 180, endFreq: 110, duration: 0.14, type: 'sawtooth', volume: 0.06 });
+            spawnBurst(target.rx, target.ry, 14, '#ff4261', 135, 0.38, 3.0);
             addFloatingText(target.rx - 22, target.ry - 20, 'MISMATCH!', '#ff4261');
           }
           launchedFilaments.splice(i, 1);

@@ -62,25 +62,126 @@
       </div>
     </header>
 
-    <!-- Title Screen Overlay -->
-    <section id="titleOverlay" class="overlay overlay-visible">
-      <div class="panel title-panel">
+    <!-- Main Menu Overlay -->
+    <section id="titleOverlay" class="overlay overlay-visible" aria-label="Main Menu">
+      <div class="panel menu-panel">
         <div class="eyebrow">SECTOR 07 // SUB-ZERO CONTAINMENT</div>
         <h1 class="game-title">CRYOGENIC<br /><span>STORAGE VAULTS</span></h1>
         <p class="subtitle">
-          Seal thermal breaches, dissipate heat wisps, and keep every cryo-pod frozen at <strong>-196°C</strong>.
+          Protect six sub-zero cryo-pods inside the frozen vault bay.
+        </p>
+
+        <nav class="menu-buttons" aria-label="Main Menu Navigation">
+          <button id="btnStart" class="btn-primary menu-btn" type="button">PLAY</button>
+          <button id="btnHowToPlay" class="btn-secondary menu-btn" type="button">HOW TO PLAY</button>
+          <button id="btnSettings" class="btn-secondary menu-btn" type="button">SETTINGS</button>
+        </nav>
+
+        <div class="menu-footer">
+          <div class="best-badge">BEST SCORE: <span id="titleBestScore">00000</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to Play Overlay -->
+    <section id="howToPlayOverlay" class="overlay" aria-label="How to Play">
+      <div class="panel info-panel">
+        <div class="eyebrow">OPERATOR BRIEFING</div>
+        <h2 class="panel-title">HOW TO PLAY</h2>
+        <p class="panel-lead">
+          Thermal breaches rupture across the vault floor and heat nearby cryo-pods. Seal them quickly and keep pods frozen near <strong>-196°C</strong>.
         </p>
 
         <div class="controls-grid">
-          <div class="control-item"><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Pilot Drone</span></div>
-          <div class="control-item"><kbd>MOUSE</kbd> + <kbd>CLICK</kbd> / <kbd>SPACE</kbd><span>LN₂ Cryo-Beam</span></div>
-          <div class="control-item"><kbd>SHIFT</kbd> / <kbd>E</kbd> / <kbd>R-CLICK</kbd><span>Cryo-Pulse Burst</span></div>
-          <div class="control-item"><kbd>P</kbd> / <kbd>ESC</kbd> · <kbd>M</kbd><span>Pause · Mute</span></div>
+          <div class="control-item"><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Pilot Cryo-Drone</span></div>
+          <div class="control-item"><kbd>MOUSE</kbd> + <kbd>CLICK</kbd> / <kbd>SPACE</kbd><span>Fire LN₂ Cryo-Beam</span></div>
+          <div class="control-item"><kbd>SHIFT</kbd> / <kbd>E</kbd> / <kbd>R-CLICK</kbd><span>Trigger Cryo-Pulse</span></div>
+          <div class="control-item"><kbd>P</kbd> / <kbd>ESC</kbd> · <kbd>M</kbd><span>Pause · Toggle Audio</span></div>
         </div>
 
-        <div class="title-actions">
-          <button id="btnStart" class="btn-primary" type="button">INITIALIZE VAULT</button>
-          <div class="best-badge">BEST: <span id="titleBestScore">00000</span></div>
+        <div class="legend-grid">
+          <div class="legend-item">
+            <span class="legend-dot dot-pod"></span>
+            <div><strong>Cryo-Pods:</strong> Spray with LN₂ to lower temperature and prevent thawing.</div>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot dot-breach"></span>
+            <div><strong>Thermal Breaches:</strong> Floor fissures radiating heat — freeze them to seal.</div>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot dot-wisp"></span>
+            <div><strong>Heat Wisps:</strong> Drifting anomalies from Cycle 2+ that seek out pods.</div>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot dot-pad"></span>
+            <div><strong>LN₂ Pads &amp; Cells:</strong> Hover on glowing docking rings to recharge fast.</div>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btnHowToBack" class="btn-secondary" type="button">BACK</button>
+          <button id="btnHowToPlayStart" class="btn-primary" type="button">PLAY NOW</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings Overlay -->
+    <section id="settingsOverlay" class="overlay" aria-label="Settings">
+      <div class="panel info-panel">
+        <div class="eyebrow">SYSTEM CONFIGURATION</div>
+        <h2 class="panel-title">SETTINGS</h2>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-name">Sound Effects</span>
+              <span class="setting-desc">Cryo-beam hiss, chimes, and alarms</span>
+            </div>
+            <button id="btnSettingSfx" class="toggle-btn active" type="button" aria-pressed="true">ON</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-name">SFX Volume</span>
+              <span class="setting-desc">Adjust master output level</span>
+            </div>
+            <div class="slider-wrap">
+              <input id="inputVolume" class="range-input" type="range" min="0" max="100" step="5" value="100" aria-label="SFX Volume" />
+              <span id="volumeValue" class="slider-value">100%</span>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-name">Screen Shake</span>
+              <span class="setting-desc">Camera recoil on pulses and breaches</span>
+            </div>
+            <button id="btnSettingShake" class="toggle-btn active" type="button" aria-pressed="true">ON</button>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-name">Vault Difficulty</span>
+              <span class="setting-desc">Thermal drift and breach escalation rate</span>
+            </div>
+            <div class="segmented" role="group" aria-label="Difficulty">
+              <button class="seg-btn active" type="button" data-difficulty="standard">STD</button>
+              <button class="seg-btn" type="button" data-difficulty="hard">HARD</button>
+              <button class="seg-btn" type="button" data-difficulty="extreme">EXT</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-name">Best Score</span>
+              <span class="setting-desc">Clear saved local high score</span>
+            </div>
+            <button id="btnResetBest" class="btn-danger-sm" type="button">RESET</button>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btnSettingsBack" class="btn-primary" type="button">DONE</button>
         </div>
       </div>
     </section>
@@ -90,9 +191,10 @@
       <div class="panel compact-panel">
         <div class="eyebrow">SYSTEM STANDBY</div>
         <h2 class="panel-title">VAULT PAUSED</h2>
-        <div class="panel-actions">
-          <button id="btnResume" class="btn-primary" type="button">RESUME</button>
-          <button id="btnRestartPause" class="btn-secondary" type="button">RESTART</button>
+        <div class="panel-actions stacked-actions">
+          <button id="btnResume" class="btn-primary menu-btn" type="button">RESUME</button>
+          <button id="btnRestartPause" class="btn-secondary menu-btn" type="button">RESTART</button>
+          <button id="btnPauseMenu" class="btn-secondary menu-btn" type="button">MAIN MENU</button>
         </div>
       </div>
     </section>
@@ -121,7 +223,8 @@
           </div>
         </div>
         <div class="panel-actions">
-          <button id="btnRestart" class="btn-primary" type="button">REINITIALIZE</button>
+          <button id="btnRestart" class="btn-primary" type="button">PLAY AGAIN</button>
+          <button id="btnGameOverMenu" class="btn-secondary" type="button">MAIN MENU</button>
         </div>
       </div>
     </section>

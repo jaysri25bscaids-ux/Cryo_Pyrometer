@@ -16,6 +16,13 @@
     get cy() { return this.y + this.h * 0.5; },
   };
   const STORAGE_KEY = 'cryogenic_storage_vaults_best_v1';
+  const SETTINGS_KEY = 'cryogenic_storage_vaults_settings_v1';
+
+  const DIFFICULTY_PROFILES = {
+    standard: { driftMult: 1.0, heatMult: 1.0, spawnMult: 1.0 },
+    hard: { driftMult: 1.32, heatMult: 1.25, spawnMult: 0.84 },
+    extreme: { driftMult: 1.65, heatMult: 1.5, spawnMult: 0.7 },
+  };
 
   const CONFIG = {
     cycleDuration: 24, // seconds per cycle
@@ -63,6 +70,7 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.volume = 1.0;
       this.beamGain = null;
       this.beamFilter = null;
       this.beamActive = false;
@@ -121,10 +129,18 @@
       }
     }
 
+    setVolume(vol) {
+      this.volume = clamp(vol, 0, 1);
+      if (this.beamGain && this.ctx) {
+        const target = !this.muted && this.beamActive ? 0.055 * this.volume : 0;
+        this.beamGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
+      }
+    }
+
     updateBeam(active) {
       if (!this.ctx || !this.beamGain) return;
       const now = this.ctx.currentTime;
-      const target = !this.muted && active ? 0.055 : 0;
+      const target = !this.muted && active ? 0.055 * this.volume : 0;
       this.beamGain.gain.setTargetAtTime(target, now, 0.045);
       if (active) {
         this.beamFilter.frequency.setTargetAtTime(1650 + Math.random() * 550, now, 0.08);
@@ -133,10 +149,11 @@
     }
 
     playTone({ freq = 440, endFreq = null, duration = 0.18, type = 'sine', volume = 0.08 }) {
-      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      if (this.muted || this.volume <= 0 || !this.ctx || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
+      const scaledVol = Math.max(0.0002, volume * this.volume);
 
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
@@ -145,7 +162,7 @@
       }
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+      gain.gain.linearRampToValueAtTime(scaledVol, now + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(gain);
@@ -219,13 +236,28 @@
     muteIcon: document.getElementById('muteIcon'),
     btnPause: document.getElementById('btnPause'),
     titleOverlay: document.getElementById('titleOverlay'),
+    howToPlayOverlay: document.getElementById('howToPlayOverlay'),
+    settingsOverlay: document.getElementById('settingsOverlay'),
     titleBestScore: document.getElementById('titleBestScore'),
     pauseOverlay: document.getElementById('pauseOverlay'),
     gameOverOverlay: document.getElementById('gameOverOverlay'),
     btnStart: document.getElementById('btnStart'),
+    btnHowToPlay: document.getElementById('btnHowToPlay'),
+    btnSettings: document.getElementById('btnSettings'),
+    btnHowToBack: document.getElementById('btnHowToBack'),
+    btnHowToPlayStart: document.getElementById('btnHowToPlayStart'),
+    btnSettingsBack: document.getElementById('btnSettingsBack'),
+    btnSettingSfx: document.getElementById('btnSettingSfx'),
+    inputVolume: document.getElementById('inputVolume'),
+    volumeValue: document.getElementById('volumeValue'),
+    btnSettingShake: document.getElementById('btnSettingShake'),
+    diffButtons: Array.from(document.querySelectorAll('[data-difficulty]')),
+    btnResetBest: document.getElementById('btnResetBest'),
     btnResume: document.getElementById('btnResume'),
     btnRestartPause: document.getElementById('btnRestartPause'),
+    btnPauseMenu: document.getElementById('btnPauseMenu'),
     btnRestart: document.getElementById('btnRestart'),
+    btnGameOverMenu: document.getElementById('btnGameOverMenu'),
     statScore: document.getElementById('statScore'),
     statBest: document.getElementById('statBest'),
     statCycle: document.getElementById('statCycle'),
@@ -257,10 +289,37 @@
     lastMouseMove: 0,
   };
 
-  let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+  function loadSettings() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return {
+        sfx: typeof parsed.sfx === 'boolean' ? parsed.sfx : true,
+        volume: typeof parsed.volume === 'number' ? clamp(parsed.volume, 0, 100) : 100,
+        shake: typeof parsed.shake === 'boolean' ? parsed.shake : true,
+        difficulty: DIFFICULTY_PROFILES[parsed.difficulty] ? parsed.difficulty : 'standard',
+      };
+    } catch {
+      return { sfx: true, volume: 100, shake: true, difficulty: 'standard' };
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  const settings = loadSettings();
+  audio.setMuted(!settings.sfx);
+  audio.setVolume(settings.volume / 100);
+
+  let bestScore = Math.floor(Number(localStorage.getItem(STORAGE_KEY) || 0));
   ui.titleBestScore.textContent = String(bestScore).padStart(5, '0');
 
   let state = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
+  let menuView = 'main'; // 'main' | 'howto' | 'settings'
   let elapsed = 0;
   let cycle = 1;
   let cycleTimer = 0;
@@ -1035,6 +1094,7 @@
   }
 
   function triggerShake(magnitude, duration) {
+    if (!settings.shake) return;
     shakeMag = Math.max(shakeMag, magnitude);
     shakeTime = Math.max(shakeTime, duration);
   }
@@ -1088,7 +1148,7 @@
       r: 26,
       stability: maxStability, // drops to 0 when cooled/sealed
       maxStability,
-      heatOutput: 0.048 + (cycle - 1) * 0.008,
+      heatOutput: (0.048 + (cycle - 1) * 0.008) * DIFFICULTY_PROFILES[settings.difficulty].heatMult,
       phase: Math.random() * Math.PI * 2,
       sparkTimer: 0,
       wispCooldown: 7 + Math.random() * 5,
@@ -1241,17 +1301,56 @@
   // State Transitions
   // ---------------------------------------------------------------------------
   function setOverlayVisibility() {
-    ui.titleOverlay.classList.toggle('overlay-visible', state === 'title');
+    ui.titleOverlay.classList.toggle('overlay-visible', state === 'title' && menuView === 'main');
+    ui.howToPlayOverlay.classList.toggle('overlay-visible', state === 'title' && menuView === 'howto');
+    ui.settingsOverlay.classList.toggle('overlay-visible', state === 'title' && menuView === 'settings');
     ui.pauseOverlay.classList.toggle('overlay-visible', state === 'paused');
     ui.gameOverOverlay.classList.toggle('overlay-visible', state === 'gameover');
     ui.hud.classList.toggle('hidden', state === 'title');
   }
 
+  function syncSettingsUI() {
+    ui.btnSettingSfx.textContent = settings.sfx ? 'ON' : 'OFF';
+    ui.btnSettingSfx.classList.toggle('active', settings.sfx);
+    ui.btnSettingSfx.setAttribute('aria-pressed', String(settings.sfx));
+    ui.muteIcon.textContent = settings.sfx ? 'SFX ON' : 'SFX OFF';
+
+    ui.inputVolume.value = String(settings.volume);
+    ui.volumeValue.textContent = `${settings.volume}%`;
+
+    ui.btnSettingShake.textContent = settings.shake ? 'ON' : 'OFF';
+    ui.btnSettingShake.classList.toggle('active', settings.shake);
+    ui.btnSettingShake.setAttribute('aria-pressed', String(settings.shake));
+
+    for (const btn of ui.diffButtons) {
+      btn.classList.toggle('active', btn.dataset.difficulty === settings.difficulty);
+    }
+  }
+
+  function openMenuView(targetView) {
+    audio.unlock();
+    state = 'title';
+    menuView = targetView;
+    audio.updateBeam(false);
+    ui.cycleBanner.classList.remove('show');
+    setOverlayVisibility();
+  }
+
   function startGame() {
     audio.unlock();
+    menuView = 'main';
     resetGame();
     state = 'playing';
     setOverlayVisibility();
+  }
+
+  function returnToMainMenu() {
+    drone.firing = false;
+    audio.updateBeam(false);
+    setupVaultEntities();
+    drone.x = ARENA.cx;
+    drone.y = ARENA.cy;
+    openMenuView('main');
   }
 
   function togglePause() {
@@ -1269,12 +1368,13 @@
     state = 'gameover';
     drone.firing = false;
     audio.updateBeam(false);
-    if (score > bestScore) {
-      bestScore = score;
+    const finalScore = Math.floor(score);
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
       localStorage.setItem(STORAGE_KEY, String(bestScore));
     }
     ui.titleBestScore.textContent = String(bestScore).padStart(5, '0');
-    ui.statScore.textContent = String(score);
+    ui.statScore.textContent = String(finalScore);
     ui.statBest.textContent = String(bestScore);
     ui.statCycle.textContent = String(cycle);
     ui.statSealed.textContent = String(sealedCount);
@@ -1283,8 +1383,10 @@
 
   function toggleMute() {
     audio.unlock();
-    audio.setMuted(!audio.muted);
-    ui.muteIcon.textContent = audio.muted ? 'SFX OFF' : 'SFX ON';
+    settings.sfx = !settings.sfx;
+    audio.setMuted(!settings.sfx);
+    saveSettings();
+    syncSettingsUI();
   }
 
   // ---------------------------------------------------------------------------
@@ -1499,7 +1601,7 @@
     breachSpawnTimer -= dt;
     if (breachSpawnTimer <= 0 && breaches.length < maxBreaches) {
       spawnBreach();
-      const baseInterval = Math.max(2.9, 6.4 - (cycle - 1) * 0.5);
+      const baseInterval = Math.max(2.9, 6.4 - (cycle - 1) * 0.5) * DIFFICULTY_PROFILES[settings.difficulty].spawnMult;
       breachSpawnTimer = baseInterval * (0.8 + Math.random() * 0.45);
     }
 
@@ -1614,7 +1716,7 @@
       if (pod.lost) continue;
       alivePods++;
 
-      const ambientDrift = CONFIG.ambientDriftBase * (1 + (cycle - 1) * 0.16);
+      const ambientDrift = CONFIG.ambientDriftBase * DIFFICULTY_PROFILES[settings.difficulty].driftMult * (1 + (cycle - 1) * 0.16);
       pod.heat = Math.min(1, pod.heat + ambientDrift * dt);
 
       if (pod.heat >= CONFIG.criticalThreshold) {
@@ -2450,13 +2552,15 @@
 
     input.keys.add(e.code);
 
-    if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (e.code === 'Escape' && state === 'title' && menuView !== 'main') {
+      openMenuView('main');
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
       if (state === 'playing' || state === 'paused') togglePause();
     } else if (e.code === 'KeyM') {
       toggleMute();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
       activateCryoPulse();
-    } else if (e.code === 'Enter' && (state === 'title' || state === 'gameover')) {
+    } else if (e.code === 'Enter' && ((state === 'title' && menuView === 'main') || state === 'gameover')) {
       startGame();
     }
   });
@@ -2500,10 +2604,55 @@
     if (state === 'playing') togglePause();
   });
 
-  // UI Buttons
+  // UI Buttons — Main Menu & Sub-menus
   ui.btnStart.addEventListener('click', startGame);
+  ui.btnHowToPlay.addEventListener('click', () => openMenuView('howto'));
+  ui.btnSettings.addEventListener('click', () => {
+    syncSettingsUI();
+    openMenuView('settings');
+  });
+  ui.btnHowToBack.addEventListener('click', () => openMenuView('main'));
+  ui.btnHowToPlayStart.addEventListener('click', startGame);
+  ui.btnSettingsBack.addEventListener('click', () => openMenuView('main'));
+
+  // Settings Controls
+  ui.btnSettingSfx.addEventListener('click', toggleMute);
+  ui.inputVolume.addEventListener('input', (e) => {
+    audio.unlock();
+    settings.volume = Number(e.target.value);
+    audio.setVolume(settings.volume / 100);
+    ui.volumeValue.textContent = `${settings.volume}%`;
+    saveSettings();
+  });
+  ui.btnSettingShake.addEventListener('click', () => {
+    settings.shake = !settings.shake;
+    saveSettings();
+    syncSettingsUI();
+  });
+  for (const btn of ui.diffButtons) {
+    btn.addEventListener('click', () => {
+      const diff = btn.dataset.difficulty;
+      if (!DIFFICULTY_PROFILES[diff]) return;
+      settings.difficulty = diff;
+      saveSettings();
+      syncSettingsUI();
+    });
+  }
+  ui.btnResetBest.addEventListener('click', () => {
+    bestScore = 0;
+    localStorage.removeItem(STORAGE_KEY);
+    ui.titleBestScore.textContent = '00000';
+    ui.btnResetBest.textContent = 'CLEARED';
+    setTimeout(() => {
+      ui.btnResetBest.textContent = 'RESET';
+    }, 1100);
+  });
+
+  // Pause, Game Over & HUD Buttons
   ui.btnRestart.addEventListener('click', startGame);
   ui.btnRestartPause.addEventListener('click', startGame);
+  ui.btnPauseMenu.addEventListener('click', returnToMainMenu);
+  ui.btnGameOverMenu.addEventListener('click', returnToMainMenu);
   ui.btnResume.addEventListener('click', togglePause);
   ui.btnPause.addEventListener('click', togglePause);
   ui.btnMute.addEventListener('click', toggleMute);
@@ -2515,6 +2664,7 @@
   initFrostMotes();
   setupVaultEntities();
   handleResize();
+  syncSettingsUI();
   setOverlayVisibility();
 
   let lastFrameTime = performance.now();

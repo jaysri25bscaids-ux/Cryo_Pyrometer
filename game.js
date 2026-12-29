@@ -420,6 +420,8 @@
   let selectedLaunchAngle = 0;
   let pyrometerSynced = false;
   let stage1Completed = false;
+  let currentStage = 1;
+  let stageTransitionTimer = 0;
   let angledBumpers = [];
   let launchedFilaments = [];
   let kilnZones = [];
@@ -1285,6 +1287,77 @@
     syncHud(true);
   }
 
+  function loadStage2() {
+    currentStage = 2;
+    cycle = Math.max(cycle, 2);
+    cycleTimer = 0;
+    drone.coolant = drone.maxCoolant;
+    drone.x = 240;
+    drone.y = FLOOR_Y - drone.hh;
+    drone.vx = 0;
+    drone.vy = 0;
+    launchedFilaments = [];
+    selectedFilamentIndex = -1;
+    pyrometerSynced = false;
+
+    // Harder Stage 2 angled bumper labyrinth requiring multi-bounce bank shots
+    angledBumpers = [
+      { x1: 350, y1: 165, x2: 430, y2: 225, hitFlash: 0 },
+      { x1: 590, y1: 145, x2: 690, y2: 145, hitFlash: 0 },
+      { x1: 840, y1: 220, x2: 920, y2: 160, hitFlash: 0 },
+      { x1: 380, y1: 420, x2: 460, y2: 365, hitFlash: 0 },
+      { x1: 820, y1: 365, x2: 900, y2: 420, hitFlash: 0 },
+    ];
+
+    // Faster, more numerous patrolling dangerous ice cubes
+    iceCubes = [
+      { x: 310, y: FLOOR_Y - 30, w: 30, h: 30, minX: 256, maxX: 580, speed: 145, dir: 1, phase: 0 },
+      { x: 860, y: FLOOR_Y - 30, w: 30, h: 30, minX: 695, maxX: 1005, speed: 155, dir: -1, phase: 1.4 },
+      { x: 540, y: 396 - 30, w: 30, h: 30, minX: 496, maxX: 758, speed: 160, dir: 1, phase: 2.5 },
+      { x: 210, y: 478 - 28, w: 28, h: 28, minX: 188, maxX: 378, speed: 130, dir: 1, phase: 3.3 },
+      { x: 910, y: 478 - 28, w: 28, h: 28, minX: 876, maxX: 1068, speed: 135, dir: -1, phase: 4.2 },
+    ];
+
+    // Reshuffled pyrometer receivers (harder indirect filament matching)
+    const stage2Receivers = [556, 460, 286, 180];
+    pyrometerArray.forEach((ch, idx) => {
+      ch.matched = false;
+      ch.mismatchFlash = 0;
+      ch.ry = stage2Receivers[idx];
+      ch.frostValue = -140 - idx * 8;
+    });
+
+    // All 3 kiln zones start active and hotter in Stage 2
+    kilnZones.forEach((k, idx) => {
+      k.active = true;
+      k.state = 'ACTIVE';
+      k.temp = 580 + idx * 85;
+      k.cooldown = 0;
+    });
+
+    // Reset fragile storage cores warmer with tighter margin
+    storageCores.forEach((sc, idx) => {
+      sc.shattered = false;
+      sc.damaged = false;
+      sc.integrity = 100;
+      sc.temp = -115 + idx * 12;
+      sc.limitTemp = -70;
+    });
+
+    // Re-solidify frost fractures
+    frostFractures.forEach((f) => {
+      f.state = 'solid';
+      f.timer = 0;
+      f.crackLevel = 0;
+      f.shake = 0;
+      f.regrow = 1;
+    });
+
+    audio.playCycleUp();
+    showCycleBanner('STAGE 2 · THERMAL LABYRINTH');
+    syncHud(true);
+  }
+
   function showCycleBanner(text) {
     ui.cycleBannerText.textContent = text;
     ui.cycleBanner.classList.add('show');
@@ -2038,17 +2111,26 @@
     }
 
     // Check Stage 1 completion: all kiln zones regulated & no fragile storage core overheated/shattered
-    if (!stage1Completed && cycle === 1 && kilnZones.length > 0 && storageCores.length > 0) {
+    if (currentStage === 1 && !stage1Completed && cycle === 1 && kilnZones.length > 0 && storageCores.length > 0) {
       const allKilnsRegulated = kilnZones.every((k) => k.state === 'REGULATED');
       const allCoresSafe = storageCores.every((c) => !c.shattered && c.temp <= c.limitTemp);
       if (allKilnsRegulated && allCoresSafe) {
         stage1Completed = true;
+        stageTransitionTimer = 2.6;
         score += 750;
         audio.playCycleUp();
         showCycleBanner('STAGE 1 COMPLETE · +750');
         spawnBurst(ARENA.cx, ARENA.cy, 36, '#69ff9c', 220, 0.75, 4.2);
         spawnBurst(ARENA.cx, ARENA.cy, 24, '#54e8ff', 180, 0.65, 3.6);
         addFloatingText(ARENA.cx, ARENA.cy - 24, 'ALL KILNS REGULATED!', '#69ff9c');
+      }
+    }
+
+    // Smoothly advance into Stage 2 after Stage 1 completion celebration
+    if (stageTransitionTimer > 0) {
+      stageTransitionTimer -= dt;
+      if (stageTransitionTimer <= 0) {
+        loadStage2();
       }
     }
 

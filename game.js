@@ -412,6 +412,7 @@
   let pyrometerSynced = false;
   let angledBumpers = [];
   let launchedFilaments = [];
+  let kilnZones = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1110,6 +1111,13 @@
       { x: 900, y: FLOOR_Y - 30, w: 30, h: 30, minX: 700, maxX: 990, speed: 105, dir: -1, phase: 1.5 },
       { x: 560, y: 396 - 30, w: 30, h: 30, minX: 500, maxX: 750, speed: 120, dir: 1, phase: 2.8 },
       { x: 920, y: 478 - 30, w: 28, h: 28, minX: 880, maxX: 1060, speed: 92, dir: -1, phase: 4.1 },
+    ];
+
+    // Multiple kiln zones with individual temperature indicators and activation states
+    kilnZones = [
+      { id: 'KILN-1', x: 256, y: FLOOR_Y - 12, w: 120, h: 12, temp: 260, minTemp: 120, maxTemp: 950, active: false, state: 'IDLE', cooldown: 0 },
+      { id: 'KILN-2', x: 580, y: 396 - 12, w: 120, h: 12, temp: 620, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-3', x: 904, y: FLOOR_Y - 12, w: 120, h: 12, temp: 510, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
     ];
 
     // Brittle frost fractures spanning key gaps (crack and break on approach or step)
@@ -1908,6 +1916,55 @@
       }
     }
 
+    // Update kiln zones: individual heating, cooling, overheat & activation states
+    for (const k of kilnZones) {
+      const kcx = k.x + k.w * 0.5;
+      const kcy = k.y + k.h * 0.5;
+      const beamHitting = drone.firing && dist(drone.x, drone.y, kcx, kcy) <= CONFIG.beamRange + 60 &&
+        Math.abs(angleDiff(drone.angle, Math.atan2(kcy - drone.y, kcx - drone.x))) <= CONFIG.beamHalfAngle + 0.25;
+
+      if (beamHitting) {
+        k.temp = Math.max(k.minTemp, k.temp - 210 * dt);
+        k.state = 'COOLING';
+        if (Math.random() < 0.3) {
+          spawnBurst(kcx + (Math.random() - 0.5) * k.w * 0.7, k.y, 1, '#a8f8ff', 75, 0.3, 2.6);
+        }
+        if (k.active && k.temp <= 180) {
+          k.active = false;
+          k.state = 'IDLE';
+          k.cooldown = 10 + Math.random() * 6;
+          score += 150;
+          audio.playSeal();
+          addFloatingText(kcx, k.y - 34, `${k.id} IDLE +150`, '#7bf0ff');
+        }
+      } else if (k.active) {
+        k.temp = Math.min(k.maxTemp, k.temp + (16 + cycle * 3) * dt);
+        k.state = k.temp >= 800 ? 'OVERHEAT' : 'ACTIVE';
+        if (Math.random() < (k.state === 'OVERHEAT' ? 0.35 : 0.14)) {
+          particles.push({
+            x: k.x + 12 + Math.random() * (k.w - 24),
+            y: k.y,
+            vx: (Math.random() - 0.5) * 20,
+            vy: -32 - Math.random() * 38,
+            life: 0.45,
+            maxLife: 0.45,
+            size: 2.2 + Math.random() * 2,
+            color: k.state === 'OVERHEAT' ? '#ff4261' : '#ff9c3a',
+            drag: 0.8,
+          });
+        }
+      } else {
+        k.state = 'IDLE';
+        if (k.cooldown > 0) {
+          k.cooldown -= dt;
+        } else {
+          k.active = true;
+          k.temp = 340;
+          k.state = 'ACTIVE';
+        }
+      }
+    }
+
     // Update brittle frost fractures (crack on proximity, shatter, then re-freeze)
     for (const f of frostFractures) {
       const fcx = f.x + f.w * 0.5;
@@ -2406,6 +2463,7 @@
     drawPyrometerArray();
     drawLaunchedFilaments();
     drawFrozenPlatforms();
+    drawKilnZones();
     drawFrostFractures();
     drawStorageContainers();
     drawFootprints();
@@ -3307,6 +3365,80 @@
           ctx.fillRect(hx, p.y + 3, 10, 3);
         }
       }
+      ctx.restore();
+    }
+  }
+
+  function drawKilnZones() {
+    for (const k of kilnZones) {
+      const kcx = k.x + k.w * 0.5;
+      const ratio = clamp((k.temp - k.minTemp) / (k.maxTemp - k.minTemp), 0, 1);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (k.state === 'OVERHEAT' ? 10 : 4));
+
+      let stateColor = '#6f8ea6';
+      let glowColor = 'rgba(111, 142, 166, 0.12)';
+      if (k.state === 'COOLING') {
+        stateColor = '#54e8ff';
+        glowColor = 'rgba(84, 232, 255, 0.35)';
+      } else if (k.state === 'OVERHEAT') {
+        stateColor = '#ff4261';
+        glowColor = `rgba(255, 66, 97, ${0.32 + pulse * 0.25})`;
+      } else if (k.state === 'ACTIVE') {
+        stateColor = '#ff9c3a';
+        glowColor = `rgba(255, 156, 58, ${0.24 + pulse * 0.14})`;
+      }
+
+      ctx.save();
+      // Ambient kiln heat/cool glow above grate
+      const hg = ctx.createRadialGradient(kcx, k.y, 8, kcx, k.y, k.w * 0.65);
+      hg.addColorStop(0, glowColor);
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(kcx, k.y, k.w * 0.65, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      // Metallic kiln vent grate housing
+      ctx.fillStyle = '#0e1b28';
+      ctx.strokeStyle = stateColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(k.x, k.y, k.w, k.h, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner glowing coil slots
+      ctx.fillStyle = stateColor;
+      ctx.globalAlpha = k.state === 'IDLE' ? 0.28 : 0.72 + pulse * 0.25;
+      for (let sx = k.x + 10; sx < k.x + k.w - 14; sx += 16) {
+        ctx.fillRect(sx, k.y + 3, 9, k.h - 6);
+      }
+      ctx.globalAlpha = 1;
+
+      // Individual temperature indicator bar above kiln
+      const barW = 84;
+      const barX = kcx - barW * 0.5;
+      const barY = k.y - 16;
+      ctx.fillStyle = 'rgba(6, 16, 26, 0.85)';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, 8, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(130, 215, 255, 0.32)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = stateColor;
+      ctx.beginPath();
+      ctx.roundRect(barX + 1, barY + 1, Math.max(4, (barW - 2) * ratio), 6, 3);
+      ctx.fill();
+
+      // Label: ID, live °C readout & activation state
+      ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = stateColor;
+      ctx.fillText(`${k.id} · ${Math.round(k.temp)}°C · ${k.state}`, kcx, barY - 3);
+
       ctx.restore();
     }
   }

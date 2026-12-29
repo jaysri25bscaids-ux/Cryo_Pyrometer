@@ -407,6 +407,8 @@
   let iceCubes = [];
   let frostFractures = [];
   let pyrometerArray = [];
+  let selectedFilamentIndex = -1;
+  let pyrometerSynced = false;
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1116,6 +1118,8 @@
     ];
 
     // Frost-Value Pyrometer Array: color-coded emitters, animated filaments & matching receivers
+    selectedFilamentIndex = -1;
+    pyrometerSynced = false;
     pyrometerArray = [
       {
         id: 'CH-1',
@@ -1124,11 +1128,13 @@
         ex: ARENA.x + 18,
         ey: 180,
         rx: ARENA.right - 22,
-        ry: 180,
+        ry: 460,
         frostValue: -192,
         targetValue: -196,
         phase: 0.0,
         calibrated: 0,
+        matched: false,
+        mismatchFlash: 0,
       },
       {
         id: 'CH-2',
@@ -1137,11 +1143,13 @@
         ex: ARENA.x + 18,
         ey: 214,
         rx: ARENA.right - 22,
-        ry: 286,
+        ry: 180,
         frostValue: -168,
         targetValue: -196,
         phase: 1.5,
         calibrated: 0,
+        matched: false,
+        mismatchFlash: 0,
       },
       {
         id: 'CH-3',
@@ -1150,11 +1158,13 @@
         ex: ARENA.x + 18,
         ey: 248,
         rx: ARENA.right - 22,
-        ry: 460,
+        ry: 556,
         frostValue: -154,
         targetValue: -196,
         phase: 3.1,
         calibrated: 0,
+        matched: false,
+        mismatchFlash: 0,
       },
       {
         id: 'CH-4',
@@ -1163,11 +1173,13 @@
         ex: ARENA.x + 18,
         ey: 282,
         rx: ARENA.right - 22,
-        ry: 556,
+        ry: 286,
         frostValue: -181,
         targetValue: -196,
         phase: 4.7,
         calibrated: 0,
+        matched: false,
+        mismatchFlash: 0,
       },
     ];
   }
@@ -2786,69 +2798,92 @@
     ctx.fillText('PYRO', rackX + rackW * 0.5, topY + 10);
     ctx.restore();
 
-    // Draw each colored filament stretching from its emitter to its matching receiver
-    for (const ch of pyrometerArray) {
+    // Draw each channel's emitter, receiver, and active/matched filament
+    pyrometerArray.forEach((ch, idx) => {
       const wave = Math.sin(elapsed * 2.2 + ch.phase);
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.4 + ch.phase);
+      const isSelected = selectedFilamentIndex === idx;
       const playerNearR = dist(drone.x, drone.y, ch.rx, ch.ry) < 56;
-      const glowBoost = playerNearR || ch.calibrated > 0.1 ? 1 : 0;
+      const glowBoost = ch.matched || isSelected || playerNearR ? 1 : 0;
 
-      // Smooth curved multi-point filament path
-      const cp1x = lerp(ch.ex, ch.rx, 0.32);
-      const cp1y = ch.ey + wave * 14;
-      const cp2x = lerp(ch.ex, ch.rx, 0.68);
-      const cp2y = ch.ry - wave * 14;
+      if (ch.mismatchFlash > 0) {
+        ch.mismatchFlash = Math.max(0, ch.mismatchFlash - 0.04);
+      }
 
-      // Outer filament aura glow
-      ctx.strokeStyle = ch.glow;
-      ctx.globalAlpha = 0.22 + pulse * 0.12 + glowBoost * 0.25;
-      ctx.lineWidth = glowBoost ? 7.5 : 5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(ch.ex, ch.ey);
-      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
-      ctx.stroke();
+      // Draw connected filament only when matched!
+      if (ch.matched) {
+        const cp1x = lerp(ch.ex, ch.rx, 0.32);
+        const cp1y = ch.ey + wave * 12;
+        const cp2x = lerp(ch.ex, ch.rx, 0.68);
+        const cp2y = ch.ry - wave * 12;
 
-      // Core colored filament thread
-      ctx.globalAlpha = 0.72 + pulse * 0.22;
-      ctx.strokeStyle = ch.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(ch.ex, ch.ey);
-      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
-      ctx.stroke();
+        // Outer filament aura glow
+        ctx.strokeStyle = ch.glow;
+        ctx.globalAlpha = 0.32 + pulse * 0.16;
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ch.ex, ch.ey);
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+        ctx.stroke();
 
-      // Inner shimmering white core
-      ctx.globalAlpha = 0.55 + pulse * 0.3;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 0.9;
-      ctx.setLineDash([12, 24]);
-      ctx.lineDashOffset = -elapsed * (42 + ch.phase * 6);
-      ctx.beginPath();
-      ctx.moveTo(ch.ex, ch.ey);
-      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        // Core colored filament thread
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = ch.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(ch.ex, ch.ey);
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+        ctx.stroke();
 
-      // Emitter diode lens on left rack
+        // Inner shimmering white core
+        ctx.globalAlpha = 0.72 + pulse * 0.25;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.0;
+        ctx.setLineDash([12, 22]);
+        ctx.lineDashOffset = -elapsed * (48 + ch.phase * 6);
+        ctx.beginPath();
+        ctx.moveTo(ch.ex, ch.ey);
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Emitter diode lens on left rack (clickable / keys 1-4)
       ctx.globalAlpha = 1;
+      if (isSelected) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ch.ex, ch.ey, 12 + pulse * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = '#071522';
       ctx.beginPath();
       ctx.arc(ch.ex, ch.ey, 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = ch.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = isSelected ? 2.8 : 2;
       ctx.stroke();
       ctx.fillStyle = ch.color;
       ctx.beginPath();
       ctx.arc(ch.ex, ch.ey, 4 + pulse * 0.8, 0, Math.PI * 2);
       ctx.fill();
 
+      // Keybind hint beside unmatched emitter
+      if (!ch.matched) {
+        ctx.fillStyle = isSelected ? '#ffffff' : 'rgba(200, 238, 255, 0.7)';
+        ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(idx + 1), ch.ex + 13, ch.ey);
+      }
+
       // Matching colored optical receiver dish on right side
       const rx = ch.rx;
       const ry = ch.ry;
       const rGlow = ctx.createRadialGradient(rx, ry, 2, rx, ry, 22 + glowBoost * 8);
-      rGlow.addColorStop(0, ch.glow);
+      rGlow.addColorStop(0, ch.mismatchFlash > 0 ? 'rgba(255, 66, 97, 0.75)' : ch.glow);
       rGlow.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = rGlow;
       ctx.beginPath();
@@ -2857,38 +2892,60 @@
 
       // Receiver metallic housing
       ctx.fillStyle = '#122638';
-      ctx.strokeStyle = ch.color;
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = ch.mismatchFlash > 0 ? '#ff4261' : ch.color;
+      ctx.lineWidth = ch.matched ? 2.8 : 2.2;
       ctx.beginPath();
       ctx.arc(rx, ry, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       // Inner receiver core lens
-      ctx.fillStyle = ch.color;
+      ctx.fillStyle = ch.mismatchFlash > 0 ? '#ff4261' : ch.color;
       ctx.beginPath();
-      ctx.arc(rx, ry, 5.2 + pulse * 0.8, 0, Math.PI * 2);
+      ctx.arc(rx, ry, (ch.matched ? 6.2 : 4.6) + pulse * 0.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(rx - 1.5, ry - 1.5, 1.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Live frost-value readout badge beside receiver
-      const displayVal = Math.round(ch.frostValue + wave * 3);
-      ctx.fillStyle = 'rgba(6, 16, 26, 0.82)';
+      // Status / Frost-value readout badge beside receiver
+      const displayVal = ch.matched ? 'LOCK' : `${Math.round(ch.frostValue + wave * 3)}°`;
+      ctx.fillStyle = 'rgba(6, 16, 26, 0.85)';
       ctx.beginPath();
       ctx.roundRect(rx - 56, ry - 9, 40, 18, 4);
       ctx.fill();
-      ctx.strokeStyle = ch.color;
+      ctx.strokeStyle = ch.mismatchFlash > 0 ? '#ff4261' : ch.color;
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = ch.color;
+      ctx.fillStyle = ch.matched ? '#ffffff' : ch.color;
       ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${displayVal}°`, rx - 36, ry);
+      ctx.fillText(displayVal, rx - 36, ry);
+    });
+
+    // Live draggable/preview filament from selected emitter to mouse cursor
+    if (state === 'playing' && selectedFilamentIndex >= 0) {
+      const sel = pyrometerArray[selectedFilamentIndex];
+      if (sel && !sel.matched) {
+        ctx.globalAlpha = 0.78;
+        ctx.strokeStyle = sel.color;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 6]);
+        ctx.lineDashOffset = -elapsed * 60;
+        ctx.beginPath();
+        ctx.moveTo(sel.ex, sel.ey);
+        ctx.quadraticCurveTo(
+          lerp(sel.ex, input.mouseX, 0.5),
+          lerp(sel.ey, input.mouseY, 0.5) + Math.sin(elapsed * 5) * 14,
+          input.mouseX,
+          input.mouseY
+        );
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
 
     ctx.restore();
@@ -3523,6 +3580,15 @@
       drone.jumpBufferTimer = CONFIG.jumpBufferTime;
     }
 
+    // Quick-select filament colors 1-4 during gameplay
+    if (state === 'playing' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+      const idx = Number(e.code.replace('Digit', '')) - 1;
+      if (pyrometerArray[idx] && !pyrometerArray[idx].matched) {
+        selectedFilamentIndex = selectedFilamentIndex === idx ? -1 : idx;
+        audio.playTone({ freq: 520 + idx * 90, duration: 0.08, type: 'triangle', volume: 0.05 });
+      }
+    }
+
     if (e.code === 'Escape' && state === 'title' && menuView !== 'main') {
       openMenuView('main');
     } else if (e.code === 'KeyP' || e.code === 'Escape') {
@@ -3557,6 +3623,53 @@
     input.lastMouseMove = elapsed;
 
     if (e.button === 0) {
+      // Check pyrometer emitter selection & receiver color matching during play
+      if (state === 'playing') {
+        let handled = false;
+        // 1. Click an emitter diode on the left rack to select its filament color
+        for (let i = 0; i < pyrometerArray.length; i++) {
+          const ch = pyrometerArray[i];
+          if (!ch.matched && dist(pos.x, pos.y, ch.ex, ch.ey) <= 18) {
+            selectedFilamentIndex = selectedFilamentIndex === i ? -1 : i;
+            audio.playTone({ freq: 520 + i * 90, duration: 0.08, type: 'triangle', volume: 0.05 });
+            handled = true;
+            break;
+          }
+        }
+        // 2. Click a receiver dish on the right wall to match colors
+        if (!handled && selectedFilamentIndex >= 0) {
+          for (let i = 0; i < pyrometerArray.length; i++) {
+            const target = pyrometerArray[i];
+            if (dist(pos.x, pos.y, target.rx, target.ry) <= 22) {
+              handled = true;
+              const selected = pyrometerArray[selectedFilamentIndex];
+              if (!target.matched && selected && selected.color === target.color) {
+                target.matched = true;
+                target.frostValue = target.targetValue;
+                selectedFilamentIndex = -1;
+                score += 250;
+                audio.playSeal();
+                spawnBurst(target.rx, target.ry, 22, target.color, 160, 0.5, 3.6);
+                addFloatingText(target.rx - 20, target.ry - 20, 'MATCHED +250', target.color);
+
+                if (!pyrometerSynced && pyrometerArray.every((p) => p.matched)) {
+                  pyrometerSynced = true;
+                  score += 500;
+                  audio.playCycleUp();
+                  showCycleBanner('PYROMETER SYNC +500');
+                }
+              } else {
+                target.mismatchFlash = 1;
+                triggerShake(5, 0.14);
+                audio.playTone({ freq: 180, endFreq: 110, duration: 0.16, type: 'sawtooth', volume: 0.07 });
+                addFloatingText(target.rx - 20, target.ry - 20, 'MISMATCH!', '#ff4261');
+              }
+              break;
+            }
+          }
+        }
+        if (handled) return;
+      }
       input.mouseDown = true;
     } else if (e.button === 2) {
       activateCryoPulse();

@@ -4,7 +4,17 @@
   // Logical vault dimensions (scaled cleanly to any viewport)
   const WORLD_W = 1280;
   const WORLD_H = 720;
-  const VAULT_MARGIN = 64;
+  // Clear single-screen playable floor framed by frozen walls & industrial machinery bays
+  const ARENA = {
+    x: 132,
+    y: 118,
+    w: 1016,
+    h: 498,
+    get right() { return this.x + this.w; },
+    get bottom() { return this.y + this.h; },
+    get cx() { return this.x + this.w * 0.5; },
+    get cy() { return this.y + this.h * 0.5; },
+  };
   const STORAGE_KEY = 'cryogenic_storage_vaults_best_v1';
 
   const CONFIG = {
@@ -266,8 +276,8 @@
   let floorPatternCanvas = null;
 
   const drone = {
-    x: WORLD_W * 0.5,
-    y: WORLD_H * 0.5,
+    x: ARENA.cx,
+    y: ARENA.cy,
     vx: 0,
     vy: 0,
     angle: 0,
@@ -288,9 +298,28 @@
   let shockwaves = [];
   let floatingTexts = [];
   let frostMotes = [];
+  let machineVents = [];
+  let ventVapor = [];
+
+  // Precomputed deterministic icicles & frost crystal silhouettes for crisp edges
+  const TOP_ICICLES = [
+    [156, 12, 22], [174, 9, 14], [190, 14, 28], [212, 10, 16], [234, 8, 12],
+    [396, 10, 18], [412, 14, 29], [430, 9, 15], [446, 11, 20],
+    [535, 10, 16], [550, 14, 25], [730, 12, 22], [748, 10, 15],
+    [834, 12, 24], [852, 9, 15], [870, 14, 30], [888, 10, 16],
+    [1048, 10, 17], [1066, 14, 28], [1086, 9, 15], [1106, 12, 23],
+  ];
+
+  const CORNER_FROST = [
+    // [x, y, rx, ry, rot]
+    [ARENA.x + 14, ARENA.y + 12, 86, 36, -0.35],
+    [ARENA.right - 14, ARENA.y + 12, 86, 36, 0.35],
+    [ARENA.x + 14, ARENA.bottom - 12, 88, 34, 0.35],
+    [ARENA.right - 14, ARENA.bottom - 12, 88, 34, -0.35],
+  ];
 
   // ---------------------------------------------------------------------------
-  // Floor Texture Pre-render (Crisp Brushed Vault Deck)
+  // Static Environment Pre-render: Clear Game Area, Frozen Walls & Machines
   // ---------------------------------------------------------------------------
   function buildFloorCache() {
     const off = document.createElement('canvas');
@@ -298,156 +327,603 @@
     off.height = WORLD_H;
     const g = off.getContext('2d');
 
-    // Deep industrial steel base
-    const baseGrad = g.createRadialGradient(
-      WORLD_W * 0.5, WORLD_H * 0.5, 80,
-      WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.65
-    );
-    baseGrad.addColorStop(0, '#0f2033');
-    baseGrad.addColorStop(0.58, '#0a1624');
-    baseGrad.addColorStop(1, '#060d17');
-    g.fillStyle = baseGrad;
+    // 1. Deep outer bulkhead backing
+    const bgGrad = g.createLinearGradient(0, 0, 0, WORLD_H);
+    bgGrad.addColorStop(0, '#07111d');
+    bgGrad.addColorStop(0.5, '#0b1827');
+    bgGrad.addColorStop(1, '#050c15');
+    g.fillStyle = bgGrad;
     g.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Inner vault floor recessed plate
-    const x0 = VAULT_MARGIN;
-    const y0 = VAULT_MARGIN;
-    const vw = WORLD_W - VAULT_MARGIN * 2;
-    const vh = WORLD_H - VAULT_MARGIN * 2;
+    // Subtle structural steel ribs in outer wall bays
+    g.fillStyle = 'rgba(22, 48, 74, 0.32)';
+    for (let x = 0; x < WORLD_W; x += 64) {
+      g.fillRect(x, 0, 3, WORLD_H);
+    }
+    for (let y = 0; y < WORLD_H; y += 64) {
+      g.fillRect(0, y, WORLD_W, 3);
+    }
 
-    g.fillStyle = 'rgba(13, 29, 46, 0.85)';
-    roundRect(g, x0, y0, vw, vh, 18);
-    g.fill();
+    // 2. Industrial Wall Machinery Bays (outside the playable arena)
+    drawStaticTopMachines(g);
+    drawStaticBottomMachines(g);
+    drawStaticLeftMachines(g);
+    drawStaticRightMachines(g);
 
-    // Floor grid tiles
-    const tile = 64;
+    // 3. Frozen Walls & Structural Perimeter Frame around Clear Arena
+    drawFrozenPerimeterWalls(g);
+
+    // 4. Clear, High-Contrast Playable Vault Floor
+    drawClearArenaFloor(g);
+
+    // 5. Perimeter Rime Frost Shelves & Corner Ice Clusters
+    drawPerimeterIce(g);
+
+    floorPatternCanvas = off;
+  }
+
+  function drawPipe(g, x1, y1, x2, y2, thickness, baseColor = '#284a66', frostHighlight = true) {
     g.save();
-    roundRect(g, x0, y0, vw, vh, 18);
-    g.clip();
+    g.lineCap = 'round';
+    // Drop shadow
+    g.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    g.lineWidth = thickness + 4;
+    g.beginPath();
+    g.moveTo(x1, y1 + 3);
+    g.lineTo(x2, y2 + 3);
+    g.stroke();
 
-    for (let y = y0; y < y0 + vh; y += tile) {
-      for (let x = x0; x < x0 + vw; x += tile) {
-        const checker = (((x - x0) / tile) + ((y - y0) / tile)) % 2 === 0;
-        g.fillStyle = checker ? 'rgba(22, 46, 70, 0.25)' : 'rgba(8, 20, 34, 0.22)';
-        g.fillRect(x, y, tile, tile);
+    // Pipe body
+    g.strokeStyle = baseColor;
+    g.lineWidth = thickness;
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.stroke();
 
-        g.strokeStyle = 'rgba(92, 195, 235, 0.08)';
-        g.lineWidth = 1;
-        g.strokeRect(x + 0.5, y + 0.5, tile - 1, tile - 1);
+    // Inner specular ridge
+    g.strokeStyle = frostHighlight ? 'rgba(180, 238, 255, 0.38)' : 'rgba(255, 255, 255, 0.16)';
+    g.lineWidth = Math.max(2, thickness * 0.28);
+    g.beginPath();
+    g.moveTo(x1, y1 - (y1 === y2 ? thickness * 0.18 : 0));
+    g.lineTo(x2, y2 - (y1 === y2 ? thickness * 0.18 : 0));
+    g.stroke();
+    g.restore();
+  }
 
-        // Subtle corner rivets
-        g.fillStyle = 'rgba(130, 220, 255, 0.14)';
-        g.fillRect(x + 5, y + 5, 2, 2);
-        g.fillRect(x + tile - 7, y + 5, 2, 2);
-        g.fillRect(x + 5, y + tile - 7, 2, 2);
-        g.fillRect(x + tile - 7, y + tile - 7, 2, 2);
+  function drawPanelBox(g, x, y, w, h, r = 6) {
+    const grad = g.createLinearGradient(x, y, x, y + h);
+    grad.addColorStop(0, '#1e3952');
+    grad.addColorStop(0.5, '#13273b');
+    grad.addColorStop(1, '#0c1b2b');
+    g.fillStyle = grad;
+    roundRect(g, x, y, w, h, r);
+    g.fill();
+    g.strokeStyle = 'rgba(115, 212, 245, 0.34)';
+    g.lineWidth = 1.6;
+    g.stroke();
+
+    // Corner bolts
+    g.fillStyle = 'rgba(175, 232, 255, 0.38)';
+    const off = 6;
+    g.fillRect(x + off, y + off, 2.5, 2.5);
+    g.fillRect(x + w - off - 2.5, y + off, 2.5, 2.5);
+    g.fillRect(x + off, y + h - off - 2.5, 2.5, 2.5);
+    g.fillRect(x + w - off - 2.5, y + h - off - 2.5, 2.5, 2.5);
+  }
+
+  function drawStaticTopMachines(g) {
+    // Overhead steel pipe runs spanning the ceiling bay
+    drawPipe(g, 16, 22, WORLD_W - 16, 22, 12, '#1f3e59');
+    drawPipe(g, 16, 40, WORLD_W - 16, 40, 8, '#19354d');
+
+    // Left and right chiller exhaust housings (animated fan blades render live on top)
+    const fanCenters = [312, 968];
+    for (const fx of fanCenters) {
+      drawPanelBox(g, fx - 64, 14, 128, 86, 10);
+      // Recessed dark fan shroud
+      g.fillStyle = '#060f19';
+      g.beginPath();
+      g.arc(fx, 57, 34, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(92, 214, 255, 0.45)';
+      g.lineWidth = 3;
+      g.stroke();
+
+      // Side louver grilles
+      g.fillStyle = 'rgba(4, 10, 18, 0.85)';
+      for (let i = 0; i < 4; i++) {
+        g.fillRect(fx - 56, 30 + i * 14, 14, 7);
+        g.fillRect(fx + 42, 30 + i * 14, 14, 7);
       }
     }
 
-    // Center maintenance corridor markings
-    g.fillStyle = 'rgba(84, 232, 255, 0.035)';
-    g.fillRect(WORLD_W * 0.5 - 92, y0, 184, vh);
+    // Center reinforced sealed Cryo Vault Blast Door
+    drawPanelBox(g, WORLD_W * 0.5 - 110, 10, 220, 96, 8);
+    const doorX = WORLD_W * 0.5 - 78;
+    const doorY = 22;
+    const doorW = 156;
+    const doorH = 82;
+    const dGrad = g.createLinearGradient(doorX, doorY, doorX + doorW, doorY + doorH);
+    dGrad.addColorStop(0, '#1c3b54');
+    dGrad.addColorStop(0.5, '#102437');
+    dGrad.addColorStop(1, '#1b3850');
+    g.fillStyle = dGrad;
+    roundRect(g, doorX, doorY, doorW, doorH, 5);
+    g.fill();
+    g.strokeStyle = 'rgba(104, 224, 255, 0.42)';
+    g.lineWidth = 2;
+    g.stroke();
 
-    g.strokeStyle = 'rgba(84, 232, 255, 0.16)';
-    g.setLineDash([12, 10]);
+    // Door center seam & interlocking chevron bars
+    g.strokeStyle = '#050c14';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(WORLD_W * 0.5, doorY + 4);
+    g.lineTo(WORLD_W * 0.5, doorY + doorH - 4);
+    g.stroke();
+
+    g.fillStyle = 'rgba(255, 174, 66, 0.25)';
+    for (let i = 0; i < 6; i++) {
+      g.fillRect(doorX + 10 + i * 24, doorY + doorH - 12, 12, 6);
+    }
+
+    // Stenciled vault door label
+    g.fillStyle = 'rgba(162, 236, 255, 0.72)';
+    g.font = '700 10px "Cascadia Code", Consolas, monospace';
+    g.textAlign = 'center';
+    g.fillText('LOCKED // AIRLOCK 07', WORLD_W * 0.5, doorY + 26);
+
+    // Door wheel lock
+    g.strokeStyle = '#8adcf5';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.arc(WORLD_W * 0.5, doorY + 50, 11, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(WORLD_W * 0.5 - 11, doorY + 50);
+    g.lineTo(WORLD_W * 0.5 + 11, doorY + 50);
+    g.moveTo(WORLD_W * 0.5, doorY + 39);
+    g.lineTo(WORLD_W * 0.5, doorY + 61);
+    g.stroke();
+  }
+
+  function drawStaticBottomMachines(g) {
+    // Heavy manifold pipes along bottom trench
+    drawPipe(g, 24, 650, WORLD_W - 24, 650, 14, '#1b3852');
+    drawPipe(g, 24, 678, WORLD_W - 24, 678, 10, '#142c42');
+
+    // Vertical feeder pipes bridging into floor conduits
+    [280, 1000].forEach((px) => {
+      drawPipe(g, px, ARENA.bottom - 2, px, 686, 16, '#234a69');
+      // Brass flange coupling
+      g.fillStyle = '#4e6f88';
+      g.fillRect(px - 13, 636, 26, 8);
+      g.strokeStyle = 'rgba(180, 238, 255, 0.32)';
+      g.lineWidth = 1;
+      g.strokeRect(px - 13, 636, 26, 8);
+    });
+
+    // Recessed floor drain grates
+    [435, 845].forEach((gx) => {
+      g.fillStyle = '#050c14';
+      roundRect(g, gx - 48, 632, 96, 62, 6);
+      g.fill();
+      g.strokeStyle = 'rgba(110, 200, 235, 0.28)';
+      g.lineWidth = 2;
+      g.stroke();
+
+      g.strokeStyle = '#1b3348';
+      g.lineWidth = 3;
+      for (let i = -36; i <= 36; i += 12) {
+        g.beginPath();
+        g.moveTo(gx + i, 636);
+        g.lineTo(gx + i, 690);
+        g.stroke();
+      }
+    });
+
+    // Central industrial Cryo Control Console Bank
+    drawPanelBox(g, WORLD_W * 0.5 - 125, 628, 250, 74, 8);
+    g.fillStyle = '#07131f';
+    roundRect(g, WORLD_W * 0.5 - 108, 640, 216, 24, 4);
+    g.fill();
+    g.strokeStyle = 'rgba(84, 232, 255, 0.32)';
+    g.lineWidth = 1;
+    g.stroke();
+
+    // Small etched console waveform guide
+    g.strokeStyle = 'rgba(84, 232, 255, 0.45)';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = 0; i <= 18; i++) {
+      const wx = WORLD_W * 0.5 - 98 + i * 11;
+      const wy = 652 + (i % 2 === 0 ? -4 : 4) * (i % 4 === 0 ? 1.4 : 0.6);
+      if (i === 0) g.moveTo(wx, wy);
+      else g.lineTo(wx, wy);
+    }
+    g.stroke();
+
+    // Control key rows
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = i === 0 ? '#4d6f8a' : '#264660';
+      g.fillRect(WORLD_W * 0.5 - 104 + i * 21, 673, 15, 10);
+    }
+  }
+
+  function drawStaticLeftMachines(g) {
+    // Vertical main LN2 manifold pipe
+    drawPipe(g, 28, 24, 28, WORLD_H - 24, 14, '#1b3852');
+    drawPipe(g, 110, 140, 110, WORLD_H - 140, 10, '#244e6e');
+
+    // Upper & lower Cryogenic Condenser Towers
+    const towers = [148, 392];
+    towers.forEach((ty, idx) => {
+      drawPanelBox(g, 42, ty, 76, 170, 10);
+
+      // Horizontal heat-sink cooling fins
+      for (let fy = ty + 20; fy < ty + 96; fy += 11) {
+        g.fillStyle = '#081422';
+        g.fillRect(52, fy, 56, 6);
+        g.fillStyle = 'rgba(128, 224, 255, 0.2)';
+        g.fillRect(52, fy, 56, 1.5);
+      }
+
+      // Analog pressure dial gauge housing (needle animates live)
+      const gx = 80;
+      const gy = ty + 130;
+      g.fillStyle = '#091826';
+      g.beginPath();
+      g.arc(gx, gy, 21, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#7ad4ee';
+      g.lineWidth = 2.5;
+      g.stroke();
+
+      // Safe/danger arc ticks
+      g.strokeStyle = '#54e8ff';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(gx, gy, 15, Math.PI * 0.8, Math.PI * 1.6);
+      g.stroke();
+      g.strokeStyle = '#ff9c3a';
+      g.beginPath();
+      g.arc(gx, gy, 15, Math.PI * 1.6, Math.PI * 2.15);
+      g.stroke();
+
+      // Red manual valve wheel between towers
+      if (idx === 0) {
+        const vx = 80;
+        const vy = 356;
+        g.strokeStyle = '#c45b4e';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.arc(vx, vy, 16, 0, Math.PI * 2);
+        g.stroke();
+        g.strokeStyle = '#f28b78';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(vx - 16, vy);
+        g.lineTo(vx + 16, vy);
+        g.moveTo(vx, vy - 16);
+        g.lineTo(vx, vy + 16);
+        g.stroke();
+        g.fillStyle = '#e8f5ff';
+        g.beginPath();
+        g.arc(vx, vy, 4, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+
+    // Horizontal feed pipes connecting left condensers into vault wall
+    drawPipe(g, 112, 232, ARENA.x + 4, 232, 12, '#2a5a7a');
+    drawPipe(g, 112, 480, ARENA.x + 4, 480, 12, '#2a5a7a');
+  }
+
+  function drawStaticRightMachines(g) {
+    // Vertical return cryo conduit
+    drawPipe(g, WORLD_W - 28, 24, WORLD_W - 28, WORLD_H - 24, 14, '#1b3852');
+    drawPipe(g, WORLD_W - 110, 140, WORLD_W - 110, WORLD_H - 140, 10, '#244e6e');
+
+    // Upper & lower LN2 Storage Cylinder Tanks (liquid animates live)
+    const tanks = [148, 392];
+    tanks.forEach((ty) => {
+      drawPanelBox(g, WORLD_W - 118, ty, 76, 170, 10);
+
+      // Tank glass outer casing
+      const tx = WORLD_W - 99;
+      const tw = 38;
+      const th = 128;
+      const ty0 = ty + 20;
+
+      g.fillStyle = '#061422';
+      roundRect(g, tx, ty0, tw, th, 14);
+      g.fill();
+      g.strokeStyle = 'rgba(130, 235, 255, 0.52)';
+      g.lineWidth = 2;
+      g.stroke();
+
+      // Graduation tick marks
+      g.fillStyle = 'rgba(180, 244, 255, 0.48)';
+      for (let m = ty0 + 20; m < ty0 + th - 14; m += 16) {
+        g.fillRect(tx + 4, m, 9, 1.5);
+      }
+
+      // Metallic top/bottom tank end-caps
+      g.fillStyle = '#2d5572';
+      roundRect(g, tx - 3, ty0 - 4, tw + 6, 12, 4);
+      g.fill();
+      roundRect(g, tx - 3, ty0 + th - 8, tw + 6, 12, 4);
+      g.fill();
+    });
+
+    // Horizontal feed pipes connecting tanks into vault wall
+    drawPipe(g, ARENA.right - 4, 232, WORLD_W - 112, 232, 12, '#2a5a7a');
+    drawPipe(g, ARENA.right - 4, 480, WORLD_W - 112, 480, 12, '#2a5a7a');
+
+    // Side status junction box between right tanks
+    drawPanelBox(g, WORLD_W - 108, 336, 56, 40, 6);
+    g.fillStyle = '#ff9c3a';
+    g.beginPath();
+    g.arc(WORLD_W - 90, 356, 4, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#54e8ff';
+    g.beginPath();
+    g.arc(WORLD_W - 70, 356, 4, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  function drawFrozenPerimeterWalls(g) {
+    const pad = 12;
+    const x = ARENA.x - pad;
+    const y = ARENA.y - pad;
+    const w = ARENA.w + pad * 2;
+    const h = ARENA.h + pad * 2;
+
+    // Thick beveled frozen-steel wall collar
+    const wallGrad = g.createLinearGradient(x, y, x, y + h);
+    wallGrad.addColorStop(0, '#3a6c8e');
+    wallGrad.addColorStop(0.18, '#234a68');
+    wallGrad.addColorStop(0.82, '#183750');
+    wallGrad.addColorStop(1, '#2b597a');
+    g.fillStyle = wallGrad;
+    roundRect(g, x, y, w, h, 20);
+    g.fill();
+
+    // Subtle frosted outer edge glow
+    g.strokeStyle = 'rgba(130, 235, 255, 0.5)';
+    g.lineWidth = 3;
+    roundRect(g, x, y, w, h, 20);
+    g.stroke();
+
+    // Recessed corner structural pillars (heavy frozen steel bumpers)
+    const pillars = [
+      [ARENA.x - 16, ARENA.y - 16],
+      [ARENA.right - 22, ARENA.y - 16],
+      [ARENA.x - 16, ARENA.bottom - 22],
+      [ARENA.right - 22, ARENA.bottom - 22],
+    ];
+    for (const [px, py] of pillars) {
+      drawPanelBox(g, px, py, 38, 38, 8);
+      // Ice cap highlight
+      g.fillStyle = 'rgba(205, 248, 255, 0.34)';
+      g.beginPath();
+      g.roundRect(px + 5, py + 5, 28, 8, 4);
+      g.fill();
+    }
+
+    // Inner drop shadow lip casting depth onto playable deck
+    g.strokeStyle = 'rgba(2, 8, 16, 0.8)';
+    g.lineWidth = 10;
+    roundRect(g, ARENA.x - 2, ARENA.y - 2, ARENA.w + 4, ARENA.h + 4, 14);
+    g.stroke();
+  }
+
+  function drawClearArenaFloor(g) {
+    const { x: x0, y: y0, w: vw, h: vh } = ARENA;
+
+    g.save();
+    roundRect(g, x0, y0, vw, vh, 14);
+    g.clip();
+
+    // Clean, slightly brighter cold-slate floor for strong entity readability
+    const floorGrad = g.createRadialGradient(
+      ARENA.cx, ARENA.cy, 60,
+      ARENA.cx, ARENA.cy, vw * 0.62
+    );
+    floorGrad.addColorStop(0, '#18334a');
+    floorGrad.addColorStop(0.65, '#11263a');
+    floorGrad.addColorStop(1, '#0c1c2c');
+    g.fillStyle = floorGrad;
+    g.fillRect(x0, y0, vw, vh);
+
+    // Crisp recessed floor decking grid (64x64)
+    const tile = 64;
+    for (let ty = y0; ty < y0 + vh; ty += tile) {
+      for (let tx = x0; tx < x0 + vw; tx += tile) {
+        const checker = (((tx - x0) / tile) + ((ty - y0) / tile)) % 2 === 0;
+        g.fillStyle = checker ? 'rgba(130, 210, 245, 0.035)' : 'rgba(5, 14, 24, 0.1)';
+        g.fillRect(tx, ty, tile, tile);
+
+        g.strokeStyle = 'rgba(108, 206, 240, 0.11)';
+        g.lineWidth = 1;
+        g.strokeRect(tx + 0.5, ty + 0.5, tile - 1, tile - 1);
+
+        // Micro rivets at intersections
+        g.fillStyle = 'rgba(170, 232, 255, 0.16)';
+        g.fillRect(tx + 5, ty + 5, 2, 2);
+        g.fillRect(tx + tile - 7, ty + 5, 2, 2);
+        g.fillRect(tx + 5, ty + tile - 7, 2, 2);
+        g.fillRect(tx + tile - 7, ty + tile - 7, 2, 2);
+      }
+    }
+
+    // Center maintenance aisle clearly separated from pod storage zones
+    g.fillStyle = 'rgba(84, 232, 255, 0.045)';
+    g.fillRect(ARENA.cx - 88, y0, 176, vh);
+
+    g.strokeStyle = 'rgba(84, 232, 255, 0.24)';
+    g.setLineDash([14, 10]);
     g.lineWidth = 2;
     g.beginPath();
-    g.moveTo(WORLD_W * 0.5, y0 + 20);
-    g.lineTo(WORLD_W * 0.5, y0 + vh - 20);
+    g.moveTo(ARENA.cx - 88, y0 + 18);
+    g.lineTo(ARENA.cx - 88, y0 + vh - 18);
+    g.moveTo(ARENA.cx + 88, y0 + 18);
+    g.lineTo(ARENA.cx + 88, y0 + vh - 18);
     g.stroke();
     g.setLineDash([]);
 
-    // Floor cryo-pipe conduits feeding pod banks
-    g.strokeStyle = 'rgba(40, 140, 178, 0.25)';
-    g.lineWidth = 8;
-    [265, 1015].forEach((cx) => {
+    // Floor cryo-pipe trenches feeding the two pod banks
+    [280, 1000].forEach((cx) => {
+      g.strokeStyle = 'rgba(30, 108, 144, 0.34)';
+      g.lineWidth = 10;
       g.beginPath();
-      g.moveTo(cx, y0 + 48);
-      g.lineTo(cx, y0 + vh - 48);
+      g.moveTo(cx, y0);
+      g.lineTo(cx, y0 + vh);
       g.stroke();
-    });
-    g.strokeStyle = 'rgba(84, 232, 255, 0.14)';
-    g.lineWidth = 2;
-    [265, 1015].forEach((cx) => {
+
+      g.strokeStyle = 'rgba(110, 232, 255, 0.22)';
+      g.lineWidth = 2;
       g.beginPath();
-      g.moveTo(cx, y0 + 48);
-      g.lineTo(cx, y0 + vh - 48);
+      g.moveTo(cx, y0);
+      g.lineTo(cx, y0 + vh);
       g.stroke();
     });
 
-    // Subtle hazard chevrons along top/bottom bulkheads
-    g.fillStyle = 'rgba(255, 165, 65, 0.08)';
-    for (let x = x0; x < x0 + vw; x += 48) {
+    // Subtle circular center bay reticle for instant spatial orientation
+    g.strokeStyle = 'rgba(120, 230, 255, 0.14)';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(ARENA.cx, ARENA.cy, 62, 0, Math.PI * 2);
+    g.stroke();
+
+    g.fillStyle = 'rgba(160, 235, 255, 0.16)';
+    g.font = '700 13px "Cascadia Code", Consolas, monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('BAY 07', ARENA.cx, ARENA.cy);
+
+    // Subtle industrial hazard stripe trim along inner top/bottom border
+    g.fillStyle = 'rgba(255, 178, 66, 0.11)';
+    for (let hx = x0 - 16; hx < x0 + vw + 16; hx += 42) {
       g.beginPath();
-      g.moveTo(x, y0);
-      g.lineTo(x + 18, y0);
-      g.lineTo(x + 8, y0 + 10);
-      g.lineTo(x - 10, y0 + 10);
+      g.moveTo(hx, y0);
+      g.lineTo(hx + 16, y0);
+      g.lineTo(hx + 6, y0 + 8);
+      g.lineTo(hx - 10, y0 + 8);
       g.closePath();
       g.fill();
 
       g.beginPath();
-      g.moveTo(x, y0 + vh);
-      g.lineTo(x + 18, y0 + vh);
-      g.lineTo(x + 8, y0 + vh - 10);
-      g.lineTo(x - 10, y0 + vh - 10);
+      g.moveTo(hx, y0 + vh);
+      g.lineTo(hx + 16, y0 + vh);
+      g.lineTo(hx + 6, y0 + vh - 8);
+      g.lineTo(hx - 10, y0 + vh - 8);
       g.closePath();
       g.fill();
     }
 
-    // Stenciled sector label
-    g.fillStyle = 'rgba(130, 215, 255, 0.1)';
-    g.font = '700 18px "Cascadia Code", Consolas, monospace';
-    g.textAlign = 'center';
-    g.fillText('VAULT BAY // SEC-07', WORLD_W * 0.5, y0 + vh - 24);
-
-    // Subtle corner frost decals
-    const frostSpots = [
-      [x0 + 24, y0 + 24, 150],
-      [x0 + vw - 24, y0 + 24, 140],
-      [x0 + 24, y0 + vh - 24, 140],
-      [x0 + vw - 24, y0 + vh - 24, 155],
+    // Inner frost creep strictly around the arena edges (keeps center clear!)
+    const edgeGlows = [
+      [x0, y0, 145],
+      [x0 + vw, y0, 145],
+      [x0, y0 + vh, 145],
+      [x0 + vw, y0 + vh, 145],
     ];
-    for (const [fx, fy, fr] of frostSpots) {
-      const fg = g.createRadialGradient(fx, fy, 4, fx, fy, fr);
-      fg.addColorStop(0, 'rgba(170, 240, 255, 0.12)');
-      fg.addColorStop(1, 'rgba(170, 240, 255, 0)');
+    for (const [fx, fy, fr] of edgeGlows) {
+      const fg = g.createRadialGradient(fx, fy, 6, fx, fy, fr);
+      fg.addColorStop(0, 'rgba(198, 245, 255, 0.24)');
+      fg.addColorStop(0.45, 'rgba(120, 224, 255, 0.08)');
+      fg.addColorStop(1, 'rgba(120, 224, 255, 0)');
       g.fillStyle = fg;
       g.beginPath();
       g.arc(fx, fy, fr, 0, Math.PI * 2);
       g.fill();
     }
 
+    // Clean inner boundary rim highlight
+    g.strokeStyle = 'rgba(122, 234, 255, 0.42)';
+    g.lineWidth = 2;
+    roundRect(g, x0 + 1, y0 + 1, vw - 2, vh - 2, 13);
+    g.stroke();
+
     g.restore();
+  }
 
-    // Thick metallic vault bulkhead frame
-    g.strokeStyle = 'rgba(96, 224, 255, 0.36)';
-    g.lineWidth = 3;
-    roundRect(g, x0, y0, vw, vh, 18);
-    g.stroke();
-
-    g.strokeStyle = 'rgba(20, 50, 74, 0.9)';
-    g.lineWidth = 10;
-    roundRect(g, x0 - 7, y0 - 7, vw + 14, vh + 14, 23);
-    g.stroke();
-
-    // Bulkhead light nodes
-    const lights = [
-      [x0 + 180, y0 - 7],
-      [WORLD_W * 0.5, y0 - 7],
-      [x0 + vw - 180, y0 - 7],
-      [x0 + 180, y0 + vh + 7],
-      [WORLD_W * 0.5, y0 + vh + 7],
-      [x0 + vw - 180, y0 + vh + 7],
-    ];
-    for (const [lx, ly] of lights) {
-      g.fillStyle = '#54e8ff';
+  function drawPerimeterIce(g) {
+    // Organic frost cushions hugging the 4 frozen walls
+    g.save();
+    for (const [cx, cy, rx, ry, rot] of CORNER_FROST) {
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(rot);
+      const fg = g.createRadialGradient(0, 0, 2, 0, 0, rx);
+      fg.addColorStop(0, 'rgba(225, 250, 255, 0.48)');
+      fg.addColorStop(0.55, 'rgba(148, 232, 255, 0.22)');
+      fg.addColorStop(1, 'rgba(120, 220, 255, 0)');
+      g.fillStyle = fg;
+      g.scale(1, ry / rx);
       g.beginPath();
-      g.roundRect(lx - 18, ly - 3, 36, 6, 3);
+      g.arc(0, 0, rx, 0, Math.PI * 2);
       g.fill();
+      g.restore();
     }
 
-    floorPatternCanvas = off;
+    // Sharp crystalline ice shards along the inner wall edges
+    const crystalClusters = [
+      // Left wall ice
+      [ARENA.x - 4, 200, 1, 0],
+      [ARENA.x - 4, 340, 1, 0],
+      [ARENA.x - 4, 520, 1, 0],
+      // Right wall ice
+      [ARENA.right + 4, 215, -1, 0],
+      [ARENA.right + 4, 370, -1, 0],
+      [ARENA.right + 4, 515, -1, 0],
+    ];
+    for (const [ix, iy, dir] of crystalClusters) {
+      g.fillStyle = 'rgba(195, 245, 255, 0.55)';
+      g.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(ix, iy - 16);
+      g.lineTo(ix + dir * 18, iy - 5);
+      g.lineTo(ix + dir * 10, iy + 2);
+      g.lineTo(ix + dir * 22, iy + 11);
+      g.lineTo(ix, iy + 18);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+
+    // Top inner rim snow/rime cap
+    g.fillStyle = 'rgba(218, 248, 255, 0.36)';
+    g.beginPath();
+    g.roundRect(ARENA.x + 16, ARENA.y - 8, ARENA.w - 32, 9, 5);
+    g.fill();
+
+    // Hanging translucent icicles along top frozen wall
+    for (const [ix, iw, ih] of TOP_ICICLES) {
+      const ig = g.createLinearGradient(ix, ARENA.y - 3, ix, ARENA.y + ih);
+      ig.addColorStop(0, 'rgba(225, 250, 255, 0.85)');
+      ig.addColorStop(0.55, 'rgba(130, 226, 255, 0.62)');
+      ig.addColorStop(1, 'rgba(190, 246, 255, 0.15)');
+      g.fillStyle = ig;
+      g.beginPath();
+      g.moveTo(ix - iw * 0.5, ARENA.y - 3);
+      g.lineTo(ix + iw * 0.5, ARENA.y - 3);
+      g.lineTo(ix, ARENA.y + ih);
+      g.closePath();
+      g.fill();
+
+      // Glint highlight on left edge
+      g.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(ix - iw * 0.35, ARENA.y - 2);
+      g.lineTo(ix - 0.5, ARENA.y + ih - 3);
+      g.stroke();
+    }
+    g.restore();
   }
 
   function roundRect(context, x, y, w, h, r) {
@@ -474,10 +950,10 @@
   }
 
   function setupVaultEntities() {
-    // Two symmetrical banks of cryo-pods
-    const leftX = 265;
-    const rightX = 1015;
-    const rows = [195, 360, 525];
+    // Two symmetrical banks of cryo-pods aligned to floor conduit trenches
+    const leftX = 280;
+    const rightX = 1000;
+    const rows = [225, 367, 509];
     pods = [];
     let id = 1;
     for (const y of rows) {
@@ -486,11 +962,20 @@
       id++;
     }
 
-    // LN2 refill docking pads inside the central corridor
+    // LN2 refill docking pads inside the clear central corridor
     refillPads = [
-      { x: WORLD_W * 0.5, y: 155, r: 44, phase: 0 },
-      { x: WORLD_W * 0.5, y: 565, r: 44, phase: Math.PI },
+      { x: ARENA.cx, y: ARENA.y + 82, r: 42, phase: 0 },
+      { x: ARENA.cx, y: ARENA.bottom - 82, r: 42, phase: Math.PI },
     ];
+
+    // Wall vent origins for soft atmospheric vapor plumes
+    machineVents = [
+      { x: ARENA.x + 2, y: 232, dirX: 1, dirY: 0 },
+      { x: ARENA.x + 2, y: 480, dirX: 1, dirY: 0 },
+      { x: ARENA.right - 2, y: 232, dirX: -1, dirY: 0 },
+      { x: ARENA.right - 2, y: 480, dirX: -1, dirY: 0 },
+    ];
+    ventVapor = [];
 
     breaches = [];
     wisps = [];
@@ -526,8 +1011,8 @@
     shakeTime = 0;
     shakeMag = 0;
 
-    drone.x = WORLD_W * 0.5;
-    drone.y = WORLD_H * 0.5;
+    drone.x = ARENA.cx;
+    drone.y = ARENA.cy;
     drone.vx = 0;
     drone.vy = 0;
     drone.angle = -Math.PI * 0.5;
@@ -537,8 +1022,8 @@
     drone.onPad = false;
 
     setupVaultEntities();
-    // Start with one mild thermal breach so action is immediately clear
-    spawnBreach(WORLD_W * 0.5 + (Math.random() < 0.5 ? -160 : 160), WORLD_H * 0.5);
+    // Start with one mild thermal breach inside the open corridor side lane
+    spawnBreach(ARENA.cx + (Math.random() < 0.5 ? -165 : 165), ARENA.cy);
     showCycleBanner(`CYCLE ${String(cycle).padStart(2, '0')}`);
     syncHud(true);
   }
@@ -557,12 +1042,12 @@
   // ---------------------------------------------------------------------------
   // Spawners
   // ---------------------------------------------------------------------------
-  function findSafeSpawn(minDistPod = 95, minDistDrone = 115, minDistBreach = 95) {
-    const padX = VAULT_MARGIN + 70;
-    const padY = VAULT_MARGIN + 70;
+  function findSafeSpawn(minDistPod = 92, minDistDrone = 110, minDistBreach = 92) {
+    const padX = 58;
+    const padY = 58;
     for (let attempt = 0; attempt < 36; attempt++) {
-      const x = padX + Math.random() * (WORLD_W - padX * 2);
-      const y = padY + Math.random() * (WORLD_H - padY * 2);
+      const x = ARENA.x + padX + Math.random() * (ARENA.w - padX * 2);
+      const y = ARENA.y + padY + Math.random() * (ARENA.h - padY * 2);
 
       let ok = dist(x, y, drone.x, drone.y) >= minDistDrone;
       if (!ok) continue;
@@ -807,9 +1292,9 @@
   // ---------------------------------------------------------------------------
   function updateAmbientTitle(dt) {
     elapsed += dt;
-    // Gentle autonomous figure-eight drone patrol behind the title panel
-    const targetX = WORLD_W * 0.5 + Math.cos(elapsed * 0.55) * 260;
-    const targetY = WORLD_H * 0.5 + Math.sin(elapsed * 1.1) * 140;
+    // Gentle autonomous figure-eight drone patrol inside the clear arena
+    const targetX = ARENA.cx + Math.cos(elapsed * 0.55) * 230;
+    const targetY = ARENA.cy + Math.sin(elapsed * 1.1) * 125;
     const dx = targetX - drone.x;
     const dy = targetY - drone.y;
     drone.x += dx * dt * 2.2;
@@ -824,6 +1309,34 @@
       rp.phase += dt * 1.8;
     }
     updateFrostMotes(dt);
+    updateVentVapor(dt);
+  }
+
+  function updateVentVapor(dt) {
+    if (machineVents.length > 0 && Math.random() < dt * 7.5 && ventVapor.length < 36) {
+      const v = machineVents[Math.floor(Math.random() * machineVents.length)];
+      ventVapor.push({
+        x: v.x,
+        y: v.y + (Math.random() - 0.5) * 16,
+        vx: v.dirX * (22 + Math.random() * 24),
+        vy: (Math.random() - 0.5) * 12,
+        r: 8 + Math.random() * 9,
+        life: 1.5 + Math.random() * 0.9,
+        maxLife: 2.4,
+      });
+    }
+    for (let i = ventVapor.length - 1; i >= 0; i--) {
+      const puff = ventVapor[i];
+      puff.life -= dt;
+      if (puff.life <= 0) {
+        ventVapor.splice(i, 1);
+        continue;
+      }
+      puff.x += puff.vx * dt;
+      puff.y += puff.vy * dt;
+      puff.vx *= Math.exp(-1.1 * dt);
+      puff.r += dt * 14;
+    }
   }
 
   function updateFrostMotes(dt) {
@@ -905,11 +1418,11 @@
     drone.x += drone.vx * dt;
     drone.y += drone.vy * dt;
 
-    // Keep drone inside vault walls
-    const minX = VAULT_MARGIN + CONFIG.droneRadius + 6;
-    const maxX = WORLD_W - VAULT_MARGIN - CONFIG.droneRadius - 6;
-    const minY = VAULT_MARGIN + CONFIG.droneRadius + 6;
-    const maxY = WORLD_H - VAULT_MARGIN - CONFIG.droneRadius - 6;
+    // Keep drone inside the frozen perimeter walls
+    const minX = ARENA.x + CONFIG.droneRadius + 6;
+    const maxX = ARENA.right - CONFIG.droneRadius - 6;
+    const minY = ARENA.y + CONFIG.droneRadius + 6;
+    const maxY = ARENA.bottom - CONFIG.droneRadius - 6;
     if (drone.x < minX) { drone.x = minX; drone.vx *= -0.3; }
     if (drone.x > maxX) { drone.x = maxX; drone.vx = Math.min(0, drone.vx * -0.3); }
     if (drone.y < minY) { drone.y = minY; drone.vy *= -0.3; }
@@ -1166,6 +1679,7 @@
     }
 
     updateFrostMotes(dt);
+    updateVentVapor(dt);
 
     // Passive score trickles while keeping pods alive
     score += dt * alivePods * 0.8;
@@ -1299,11 +1813,13 @@
     ctx.translate(view.offsetX + sx, view.offsetY + sy);
     ctx.scale(view.scale, view.scale);
 
-    // Floor background cache
+    // Static frozen walls, machines & clear floor cache
     if (floorPatternCanvas) {
       ctx.drawImage(floorPatternCanvas, 0, 0);
     }
 
+    drawMachineDynamics();
+    drawVentVapor();
     drawRefillPads();
     drawBreaches();
     drawCryoCells();
@@ -1316,17 +1832,157 @@
     drawFrostMotes();
     drawFloatingTexts();
 
-    // Subtle icy vignette around vault interior
+    // Subtle icy vignette around outer vault edges (leaves playfield clear)
     const vig = ctx.createRadialGradient(
-      WORLD_W * 0.5, WORLD_H * 0.5, WORLD_H * 0.36,
-      WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.62
+      ARENA.cx, ARENA.cy, ARENA.h * 0.56,
+      ARENA.cx, ARENA.cy, WORLD_W * 0.62
     );
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    vig.addColorStop(1, 'rgba(2, 8, 16, 0.55)');
+    vig.addColorStop(1, 'rgba(2, 7, 14, 0.52)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
     ctx.restore();
+  }
+
+  function drawMachineDynamics() {
+    // 1. Top spinning chiller exhaust fans
+    const fanCenters = [312, 968];
+    fanCenters.forEach((fx, idx) => {
+      const spin = elapsed * (idx === 0 ? 3.8 : -4.2);
+      ctx.save();
+      ctx.translate(fx, 57);
+
+      // Subtle cyan fan depth backlight
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 32);
+      glow.addColorStop(0, 'rgba(84, 232, 255, 0.25)');
+      glow.addColorStop(1, 'rgba(84, 232, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(spin);
+      ctx.fillStyle = '#366080';
+      ctx.strokeStyle = 'rgba(155, 238, 255, 0.35)';
+      ctx.lineWidth = 1;
+      for (let b = 0; b < 5; b++) {
+        ctx.rotate((Math.PI * 2) / 5);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(14, -10, 29, -4);
+        ctx.lineTo(27, 8);
+        ctx.quadraticCurveTo(12, 8, 0, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Center hub
+      ctx.fillStyle = '#0d2236';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6fe6ff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Top airlock status beacon strip
+    const beaconPulse = 0.45 + 0.55 * Math.sin(elapsed * 2.6);
+    ctx.fillStyle = `rgba(84, 232, 255, ${0.4 + beaconPulse * 0.45})`;
+    ctx.beginPath();
+    ctx.roundRect(WORLD_W * 0.5 - 32, 14, 64, 5, 2.5);
+    ctx.fill();
+
+    // 2. Left condenser analog pressure dial needles
+    const dialYs = [148 + 130, 392 + 130];
+    dialYs.forEach((gy, idx) => {
+      const gx = 80;
+      const needleAngle = Math.PI * 1.15 + Math.sin(elapsed * (1.2 + idx * 0.35) + idx) * 0.48;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(needleAngle);
+      ctx.strokeStyle = '#ff9c3a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-3, 0);
+      ctx.lineTo(14, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#e6f8ff';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 3. Right-wall LN2 cylindrical glass tank liquid levels & bubbles
+    const tankYs = [148, 392];
+    const coolantRatio = clamp(drone.coolant / drone.maxCoolant, 0.25, 1);
+    tankYs.forEach((ty, idx) => {
+      const tx = WORLD_W - 97;
+      const tw = 34;
+      const th = 120;
+      const ty0 = ty + 24;
+      const wave = Math.sin(elapsed * 2.2 + idx * 1.7) * 3;
+      const level = clamp((idx === 0 ? 0.8 : coolantRatio * 0.9), 0.22, 0.92);
+      const liquidH = th * level + wave;
+      const topY = ty0 + th - liquidH;
+
+      ctx.save();
+      roundRect(ctx, tx, ty0, tw, th, 12);
+      ctx.clip();
+
+      const liqGrad = ctx.createLinearGradient(tx, topY, tx, ty0 + th);
+      liqGrad.addColorStop(0, '#a6fbff');
+      liqGrad.addColorStop(0.25, '#3fd8fa');
+      liqGrad.addColorStop(1, '#126487');
+      ctx.fillStyle = liqGrad;
+      ctx.fillRect(tx, topY, tw, liquidH + 4);
+
+      // Rising cryo bubbles
+      ctx.fillStyle = 'rgba(235, 255, 255, 0.68)';
+      for (let b = 0; b < 3; b++) {
+        const bp = ((elapsed * (0.45 + b * 0.14) + idx * 0.4 + b * 0.33) % 1);
+        const by = ty0 + th - bp * Math.max(12, liquidH - 6);
+        const bx = tx + 8 + ((b * 9 + Math.sin(elapsed * 3 + b) * 3) % (tw - 14));
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.6 + (b % 2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Vertical glass specular streak
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.fillRect(tx + 6, ty0, 5, th);
+      ctx.restore();
+    });
+
+    // 4. Bottom console blinking LED status strip
+    for (let i = 0; i < 6; i++) {
+      const lx = WORLD_W * 0.5 - 86 + i * 34;
+      const on = Math.sin(elapsed * (2.4 + i * 0.7) + i * 1.3) > 0.15;
+      ctx.fillStyle = i === 4
+        ? (on ? '#ff9c3a' : 'rgba(255, 156, 58, 0.25)')
+        : (on ? '#54e8ff' : 'rgba(84, 232, 255, 0.22)');
+      ctx.beginPath();
+      ctx.arc(lx, 634, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawVentVapor() {
+    for (const puff of ventVapor) {
+      const alpha = (puff.life / puff.maxLife) * 0.16;
+      const g = ctx.createRadialGradient(puff.x, puff.y, 1, puff.x, puff.y, puff.r);
+      g.addColorStop(0, `rgba(205, 246, 255, ${alpha})`);
+      g.addColorStop(1, 'rgba(155, 228, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(puff.x, puff.y, puff.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawRefillPads() {

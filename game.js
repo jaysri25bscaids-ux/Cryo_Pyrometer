@@ -406,6 +406,7 @@
   let cryoCells = [];
   let iceCubes = [];
   let frostFractures = [];
+  let pyrometerArray = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1112,6 +1113,62 @@
       { x: 788, y: 478, w: 84, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
       { x: 408, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
       { x: 776, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+    ];
+
+    // Frost-Value Pyrometer Array: color-coded emitters, animated filaments & matching receivers
+    pyrometerArray = [
+      {
+        id: 'CH-1',
+        color: '#54e8ff',
+        glow: 'rgba(84, 232, 255, 0.55)',
+        ex: ARENA.x + 18,
+        ey: 180,
+        rx: ARENA.right - 22,
+        ry: 180,
+        frostValue: -192,
+        targetValue: -196,
+        phase: 0.0,
+        calibrated: 0,
+      },
+      {
+        id: 'CH-2',
+        color: '#ffaa3b',
+        glow: 'rgba(255, 170, 59, 0.55)',
+        ex: ARENA.x + 18,
+        ey: 214,
+        rx: ARENA.right - 22,
+        ry: 286,
+        frostValue: -168,
+        targetValue: -196,
+        phase: 1.5,
+        calibrated: 0,
+      },
+      {
+        id: 'CH-3',
+        color: '#ff56c8',
+        glow: 'rgba(255, 86, 200, 0.55)',
+        ex: ARENA.x + 18,
+        ey: 248,
+        rx: ARENA.right - 22,
+        ry: 460,
+        frostValue: -154,
+        targetValue: -196,
+        phase: 3.1,
+        calibrated: 0,
+      },
+      {
+        id: 'CH-4',
+        color: '#69ff9c',
+        glow: 'rgba(105, 255, 156, 0.55)',
+        ex: ARENA.x + 18,
+        ey: 282,
+        rx: ARENA.right - 22,
+        ry: 556,
+        frostValue: -181,
+        targetValue: -196,
+        phase: 4.7,
+        calibrated: 0,
+      },
     ];
   }
 
@@ -2237,6 +2294,7 @@
     drawMachineDynamics();
     drawVentVapor();
     drawMetallicStructures();
+    drawPyrometerArray();
     drawFrozenPlatforms();
     drawFrostFractures();
     drawStorageContainers();
@@ -2694,6 +2752,144 @@
     ctx.moveTo(754, 414);
     ctx.lineTo(526, FLOOR_Y);
     ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawPyrometerArray() {
+    if (!pyrometerArray.length) return;
+    ctx.save();
+
+    // Left-side metallic pyrometer emitter manifold rack
+    const topY = pyrometerArray[0].ey - 22;
+    const botY = pyrometerArray[pyrometerArray.length - 1].ey + 22;
+    const rackX = ARENA.x + 2;
+    const rackW = 26;
+    const rackH = botY - topY;
+    const rg = ctx.createLinearGradient(rackX, topY, rackX + rackW, topY);
+    rg.addColorStop(0, '#13273b');
+    rg.addColorStop(0.55, '#2b4d68');
+    rg.addColorStop(1, '#102233');
+    ctx.fillStyle = rg;
+    ctx.strokeStyle = 'rgba(130, 224, 255, 0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(rackX, topY, rackW, rackH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tiny manifold label
+    ctx.save();
+    ctx.fillStyle = 'rgba(180, 240, 255, 0.65)';
+    ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PYRO', rackX + rackW * 0.5, topY + 10);
+    ctx.restore();
+
+    // Draw each colored filament stretching from its emitter to its matching receiver
+    for (const ch of pyrometerArray) {
+      const wave = Math.sin(elapsed * 2.2 + ch.phase);
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.4 + ch.phase);
+      const playerNearR = dist(drone.x, drone.y, ch.rx, ch.ry) < 56;
+      const glowBoost = playerNearR || ch.calibrated > 0.1 ? 1 : 0;
+
+      // Smooth curved multi-point filament path
+      const cp1x = lerp(ch.ex, ch.rx, 0.32);
+      const cp1y = ch.ey + wave * 14;
+      const cp2x = lerp(ch.ex, ch.rx, 0.68);
+      const cp2y = ch.ry - wave * 14;
+
+      // Outer filament aura glow
+      ctx.strokeStyle = ch.glow;
+      ctx.globalAlpha = 0.22 + pulse * 0.12 + glowBoost * 0.25;
+      ctx.lineWidth = glowBoost ? 7.5 : 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ch.ex, ch.ey);
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+      ctx.stroke();
+
+      // Core colored filament thread
+      ctx.globalAlpha = 0.72 + pulse * 0.22;
+      ctx.strokeStyle = ch.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ch.ex, ch.ey);
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+      ctx.stroke();
+
+      // Inner shimmering white core
+      ctx.globalAlpha = 0.55 + pulse * 0.3;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.9;
+      ctx.setLineDash([12, 24]);
+      ctx.lineDashOffset = -elapsed * (42 + ch.phase * 6);
+      ctx.beginPath();
+      ctx.moveTo(ch.ex, ch.ey);
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, ch.rx, ch.ry);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Emitter diode lens on left rack
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#071522';
+      ctx.beginPath();
+      ctx.arc(ch.ex, ch.ey, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = ch.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = ch.color;
+      ctx.beginPath();
+      ctx.arc(ch.ex, ch.ey, 4 + pulse * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Matching colored optical receiver dish on right side
+      const rx = ch.rx;
+      const ry = ch.ry;
+      const rGlow = ctx.createRadialGradient(rx, ry, 2, rx, ry, 22 + glowBoost * 8);
+      rGlow.addColorStop(0, ch.glow);
+      rGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = rGlow;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 22 + glowBoost * 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Receiver metallic housing
+      ctx.fillStyle = '#122638';
+      ctx.strokeStyle = ch.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner receiver core lens
+      ctx.fillStyle = ch.color;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5.2 + pulse * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(rx - 1.5, ry - 1.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Live frost-value readout badge beside receiver
+      const displayVal = Math.round(ch.frostValue + wave * 3);
+      ctx.fillStyle = 'rgba(6, 16, 26, 0.82)';
+      ctx.beginPath();
+      ctx.roundRect(rx - 56, ry - 9, 40, 18, 4);
+      ctx.fill();
+      ctx.strokeStyle = ch.color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = ch.color;
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${displayVal}°`, rx - 36, ry);
+    }
 
     ctx.restore();
   }

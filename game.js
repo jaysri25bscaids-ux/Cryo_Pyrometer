@@ -1330,22 +1330,23 @@
       { id: 'CH-6', color: '#a77bff', glow: 'rgba(167, 123, 255, 0.55)', ex: ARENA.x + 18, ey: 322, rx: ARENA.right - 22, ry: 404, frostValue: -136, targetValue: -196, phase: 5.5, calibrated: 0, matched: false, mismatchFlash: 0 },
     ];
 
-    // All 3 kiln zones start active and hotter in Stage 2
-    kilnZones.forEach((k, idx) => {
-      k.active = true;
-      k.state = 'ACTIVE';
-      k.temp = 580 + idx * 85;
-      k.cooldown = 0;
-    });
+    // Stage 2: 5 hotter temperature-sensitive kiln zones linked to CH-1..CH-5
+    kilnZones = [
+      { id: 'KILN-1', channelId: 'CH-1', color: '#54e8ff', x: 256, y: FLOOR_Y - 12, w: 112, h: 12, temp: 620, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-2', channelId: 'CH-2', color: '#ffaa3b', x: 580, y: 396 - 12, w: 112, h: 12, temp: 680, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-3', channelId: 'CH-3', color: '#ff56c8', x: 904, y: FLOOR_Y - 12, w: 112, h: 12, temp: 710, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-4', channelId: 'CH-4', color: '#69ff9c', x: 214, y: 304 - 12, w: 100, h: 12, temp: 650, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-5', channelId: 'CH-5', color: '#ffe047', x: 924, y: 304 - 12, w: 100, h: 12, temp: 740, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+    ];
 
-    // Reset fragile storage cores warmer with tighter margin
-    storageCores.forEach((sc, idx) => {
-      sc.shattered = false;
-      sc.damaged = false;
-      sc.integrity = 100;
-      sc.temp = -115 + idx * 12;
-      sc.limitTemp = -70;
-    });
+    // Stage 2: 5 fragile storage cores with stricter -75°C temperature limits
+    storageCores = [
+      { id: 'CORE-A', kilnId: 'KILN-1', x: 312, y: 478 - 22, r: 16, temp: -108, safeTemp: -196, limitTemp: -75, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-B', kilnId: 'KILN-2', x: 640, y: 222 - 22, r: 16, temp: -102, safeTemp: -196, limitTemp: -75, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-C', kilnId: 'KILN-3', x: 960, y: 478 - 22, r: 16, temp: -98, safeTemp: -196, limitTemp: -75, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-D', kilnId: 'KILN-4', x: 264, y: 190, r: 15, temp: -112, safeTemp: -196, limitTemp: -75, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-E', kilnId: 'KILN-5', x: 974, y: 190, r: 15, temp: -104, safeTemp: -196, limitTemp: -75, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+    ];
 
     // Stage 2: More challenging brittle frost fractures with carefully designed safe routes
     // Safe Route A (Lower): Container tops -> Floor -> Center platform

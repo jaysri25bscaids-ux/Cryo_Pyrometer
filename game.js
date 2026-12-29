@@ -456,6 +456,7 @@
   let stage1Completed = false;
   let currentStage = 1;
   let stageTransitionTimer = 0;
+  let transitionAlpha = 0;
   let angledBumpers = [];
   let launchedFilaments = [];
   let kilnZones = [];
@@ -1396,6 +1397,7 @@
     ];
 
     audio.playCycleUp();
+    transitionAlpha = 0.85;
     showCycleBanner('STAGE 2 · THERMAL LABYRINTH');
     syncHud(true);
   }
@@ -1658,6 +1660,8 @@
   function startGame() {
     audio.unlock();
     menuView = 'main';
+    currentStage = 1;
+    transitionAlpha = 0.72;
     resetGame();
     state = 'playing';
     setOverlayVisibility();
@@ -1849,6 +1853,10 @@
     if (shakeTime > 0) {
       shakeTime = Math.max(0, shakeTime - dt);
       if (shakeTime === 0) shakeMag = 0;
+    }
+
+    if (transitionAlpha > 0) {
+      transitionAlpha = Math.max(0, transitionAlpha - dt * 1.8);
     }
 
     // Cycle progression
@@ -2749,6 +2757,25 @@
     drawFrostMotes();
     drawFloatingTexts();
 
+    // Subtle volumetric overhead light shafts drifting slowly across the frozen vault
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const lx = ARENA.x + 220 + i * 290 + Math.sin(elapsed * 0.35 + i * 1.8) * 35;
+      const beamGrad = ctx.createLinearGradient(lx, ARENA.y, lx + 40, FLOOR_Y);
+      beamGrad.addColorStop(0, 'rgba(130, 232, 255, 0.08)');
+      beamGrad.addColorStop(0.65, 'rgba(84, 210, 255, 0.025)');
+      beamGrad.addColorStop(1, 'rgba(84, 210, 255, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(lx - 44, ARENA.y);
+      ctx.lineTo(lx + 44, ARENA.y);
+      ctx.lineTo(lx + 110, FLOOR_Y);
+      ctx.lineTo(lx - 20, FLOOR_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
     // Subtle icy vignette around outer vault edges (leaves playfield clear)
     const vig = ctx.createRadialGradient(
       ARENA.cx, ARENA.cy, ARENA.h * 0.56,
@@ -2758,6 +2785,12 @@
     vig.addColorStop(1, 'rgba(2, 7, 14, 0.52)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // Smooth cryogenic screen fade transition on game start & stage load
+    if (transitionAlpha > 0.01) {
+      ctx.fillStyle = `rgba(6, 22, 38, ${transitionAlpha})`;
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+    }
 
     ctx.restore();
   }
@@ -4313,6 +4346,18 @@
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle crystalline star glint on larger floating ice particles
+      if (m.r > 2.3 && twinkle > 0.85) {
+        ctx.strokeStyle = `rgba(235, 252, 255, ${m.alpha * 0.8})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(m.x - m.r * 1.8, m.y);
+        ctx.lineTo(m.x + m.r * 1.8, m.y);
+        ctx.moveTo(m.x, m.y - m.r * 1.8);
+        ctx.lineTo(m.x, m.y + m.r * 1.8);
+        ctx.stroke();
+      }
     }
   }
 

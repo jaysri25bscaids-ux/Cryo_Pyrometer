@@ -405,6 +405,7 @@
   let wisps = [];
   let cryoCells = [];
   let iceCubes = [];
+  let frostFractures = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1104,6 +1105,14 @@
       { x: 560, y: 396 - 30, w: 30, h: 30, minX: 500, maxX: 750, speed: 120, dir: 1, phase: 2.8 },
       { x: 920, y: 478 - 30, w: 28, h: 28, minX: 880, maxX: 1060, speed: 92, dir: -1, phase: 4.1 },
     ];
+
+    // Brittle frost fractures spanning key gaps (crack and break on approach or step)
+    frostFractures = [
+      { x: 408, y: 478, w: 84, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 788, y: 478, w: 84, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 408, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+      { x: 776, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
+    ];
   }
 
   function getNozzlePos() {
@@ -1714,6 +1723,74 @@
           drone.grounded = true;
         }
       }
+      // Solid or cracking brittle frost fractures also support weight until they shatter
+      for (const f of frostFractures) {
+        if (f.state === 'broken') continue;
+        const withinX = drone.x + drone.hw - 2 > f.x && drone.x - drone.hw + 2 < f.x + f.w;
+        if (withinX && prevBottom <= f.y + 10 && drone.y + drone.hh >= f.y) {
+          drone.y = f.y - drone.hh;
+          drone.vy = 0;
+          drone.grounded = true;
+          if (f.state === 'solid') {
+            f.state = 'cracking';
+            f.timer = 0.55;
+            audio.playTone({ freq: 880, endFreq: 420, duration: 0.08, type: 'triangle', volume: 0.05 });
+          } else if (f.state === 'cracking') {
+            // Standing directly on it speeds up fracture
+            f.timer -= dt * 0.65;
+          }
+        }
+      }
+    }
+
+    // Update brittle frost fractures (crack on proximity, shatter, then re-freeze)
+    for (const f of frostFractures) {
+      const fcx = f.x + f.w * 0.5;
+      const fcy = f.y + f.h * 0.5;
+      const playerDist = dist(drone.x, drone.y + drone.hh * 0.4, fcx, fcy);
+
+      if (f.state === 'solid') {
+        f.regrow = Math.min(1, f.regrow + dt * 3);
+        if (playerDist < f.w * 0.5 + 36 && Math.abs(drone.y - fcy) < 58) {
+          f.state = 'cracking';
+          f.timer = 0.72;
+          audio.playTone({ freq: 980, endFreq: 520, duration: 0.07, type: 'triangle', volume: 0.045 });
+        }
+      } else if (f.state === 'cracking') {
+        f.timer -= dt;
+        f.crackLevel = clamp(1 - f.timer / 0.72, 0, 1);
+        f.shake = Math.sin(elapsed * 58) * (1.5 + f.crackLevel * 2.5);
+        if (Math.random() < 0.35) {
+          particles.push({
+            x: f.x + Math.random() * f.w,
+            y: f.y + f.h,
+            vx: (Math.random() - 0.5) * 45,
+            vy: 40 + Math.random() * 65,
+            life: 0.35,
+            maxLife: 0.35,
+            size: 2.2 + Math.random() * 2,
+            color: '#c8f8ff',
+            drag: 0.6,
+          });
+        }
+        if (f.timer <= 0) {
+          f.state = 'broken';
+          f.timer = 4.2;
+          f.shake = 0;
+          f.crackLevel = 0;
+          triggerShake(4, 0.14);
+          audio.playTone({ freq: 620, endFreq: 160, duration: 0.18, type: 'sawtooth', volume: 0.065 });
+          spawnBurst(fcx, fcy, 20, '#b8f4ff', 140, 0.5, 3.6);
+          addFloatingText(fcx, f.y - 14, 'CRACK!', '#a6f4ff');
+        }
+      } else if (f.state === 'broken') {
+        f.timer -= dt;
+        if (f.timer <= 0) {
+          f.state = 'solid';
+          f.regrow = 0;
+          spawnBurst(fcx, fcy, 8, '#78e8ff', 60, 0.35, 2.5);
+        }
+      }
     }
 
     // Dangerous ice cube patrols & hazard collision
@@ -2161,6 +2238,7 @@
     drawVentVapor();
     drawMetallicStructures();
     drawFrozenPlatforms();
+    drawFrostFractures();
     drawStorageContainers();
     drawFootprints();
     drawRefillPads();
@@ -2677,6 +2755,77 @@
         for (let hx = p.x + 10; hx < p.x + p.w - 14; hx += 22) {
           ctx.fillRect(hx, p.y + 3, 10, 3);
         }
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawFrostFractures() {
+    for (const f of frostFractures) {
+      ctx.save();
+      if (f.state === 'broken') {
+        // Subtle dashed ghost outline showing where the frost bridge will re-freeze
+        const progress = clamp(1 - f.timer / 4.2, 0, 1);
+        ctx.strokeStyle = `rgba(110, 224, 255, ${0.14 + progress * 0.25})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeRect(f.x + 2, f.y + 2, f.w - 4, f.h - 4);
+        ctx.setLineDash([]);
+        ctx.restore();
+        continue;
+      }
+
+      const tx = f.x + f.shake;
+      const ty = f.y + (f.state === 'cracking' ? Math.cos(elapsed * 52) * 1.2 : 0);
+      const scaleAlpha = f.regrow;
+
+      ctx.globalAlpha = scaleAlpha;
+      // Translucent brittle ice slab
+      const fg = ctx.createLinearGradient(tx, ty, tx, ty + f.h);
+      if (f.state === 'cracking') {
+        fg.addColorStop(0, '#ffffff');
+        fg.addColorStop(0.5, '#92eeff');
+        fg.addColorStop(1, '#3694b8');
+      } else {
+        fg.addColorStop(0, 'rgba(220, 250, 255, 0.92)');
+        fg.addColorStop(0.55, 'rgba(112, 222, 250, 0.78)');
+        fg.addColorStop(1, 'rgba(42, 132, 168, 0.75)');
+      }
+      ctx.fillStyle = fg;
+      ctx.strokeStyle = f.state === 'cracking' ? '#ffffff' : 'rgba(180, 244, 255, 0.8)';
+      ctx.lineWidth = f.state === 'cracking' ? 2 : 1.4;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, f.w, f.h, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Jagged fracture crack lines across the ice
+      ctx.strokeStyle = f.state === 'cracking' ? '#0b3047' : 'rgba(12, 58, 86, 0.55)';
+      ctx.lineWidth = f.state === 'cracking' ? 2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(tx + f.w * 0.22, ty);
+      ctx.lineTo(tx + f.w * 0.34, ty + f.h * 0.55);
+      ctx.lineTo(tx + f.w * 0.28, ty + f.h);
+      ctx.moveTo(tx + f.w * 0.58, ty);
+      ctx.lineTo(tx + f.w * 0.48, ty + f.h * 0.48);
+      ctx.lineTo(tx + f.w * 0.64, ty + f.h);
+      if (f.state === 'cracking') {
+        ctx.moveTo(tx + f.w * 0.34, ty + f.h * 0.55);
+        ctx.lineTo(tx + f.w * 0.48, ty + f.h * 0.48);
+        ctx.moveTo(tx + f.w * 0.76, ty);
+        ctx.lineTo(tx + f.w * 0.84, ty + f.h * 0.75);
+      }
+      ctx.stroke();
+
+      // Tiny sharp frost teeth hanging underneath
+      ctx.fillStyle = 'rgba(200, 245, 255, 0.72)';
+      for (let ix = tx + 14; ix < tx + f.w - 10; ix += 24) {
+        ctx.beginPath();
+        ctx.moveTo(ix - 3, ty + f.h);
+        ctx.lineTo(ix + 3, ty + f.h);
+        ctx.lineTo(ix, ty + f.h + 5);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
     }

@@ -641,6 +641,80 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Objectives tracker */
+.objectives-panel {
+  position: fixed;
+  top: 76px;
+  left: 16px;
+  z-index: 10;
+  min-width: 196px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(6, 15, 26, 0.78);
+  border: 1px solid var(--border-frost);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.objectives-panel.hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.obj-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--cyan);
+  margin-bottom: 6px;
+}
+
+.obj-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.obj-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 170, 59, 0.75);
+  flex-shrink: 0;
+}
+
+.obj-item.done {
+  color: #b8ffcf;
+}
+
+.obj-item.done .obj-dot {
+  background: #69ff9c;
+  box-shadow: 0 0 8px rgba(105, 255, 156, 0.75);
+}
+
+.obj-item.warn {
+  color: #ff99aa;
+}
+
+.obj-item.warn .obj-dot {
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(255, 66, 97, 0.75);
+}
+
+.obj-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
 /* Cycle banner */
 .cycle-banner {
   position: fixed;

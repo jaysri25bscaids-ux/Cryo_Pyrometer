@@ -302,6 +302,15 @@
     statSealed: document.getElementById('statSealed'),
     cycleBanner: document.getElementById('cycleBanner'),
     cycleBannerText: document.getElementById('cycleBannerText'),
+    objectivesPanel: document.getElementById('objectivesPanel'),
+    objMatch: document.getElementById('objMatch'),
+    objMatchCount: document.getElementById('objMatchCount'),
+    objKiln: document.getElementById('objKiln'),
+    objKilnCount: document.getElementById('objKilnCount'),
+    objTemp: document.getElementById('objTemp'),
+    objTempCount: document.getElementById('objTempCount'),
+    objFrost: document.getElementById('objFrost'),
+    objFrostCount: document.getElementById('objFrostCount'),
   };
 
   // ---------------------------------------------------------------------------
@@ -1494,6 +1503,9 @@
     ui.pauseOverlay.classList.toggle('overlay-visible', state === 'paused');
     ui.gameOverOverlay.classList.toggle('overlay-visible', state === 'gameover');
     ui.hud.classList.toggle('hidden', state === 'title');
+    if (ui.objectivesPanel) {
+      ui.objectivesPanel.classList.toggle('hidden', state !== 'playing');
+    }
   }
 
   function syncSettingsUI() {
@@ -2485,6 +2497,30 @@
     } else {
       ui.hudPulseStatus.textContent = 'LOW LN₂';
       ui.hudPulseStatus.className = 'hud-value-sm cooling';
+    }
+
+    // Sync live vault objectives
+    if (ui.objectivesPanel) {
+      const matchedCount = pyrometerArray.filter((p) => p.matched).length;
+      const totalCh = pyrometerArray.length || 4;
+      ui.objMatchCount.textContent = `${matchedCount}/${totalCh}`;
+      ui.objMatch.classList.toggle('done', matchedCount >= totalCh);
+
+      const regulatedCount = kilnZones.filter((k) => k.state === 'REGULATED').length;
+      const totalKilns = kilnZones.length || 3;
+      ui.objKilnCount.textContent = `${regulatedCount}/${totalKilns}`;
+      ui.objKiln.classList.toggle('done', regulatedCount >= totalKilns);
+
+      const safeCores = storageCores.filter((c) => !c.shattered && c.temp <= c.limitTemp).length;
+      const totalCores = storageCores.length || 3;
+      ui.objTempCount.textContent = `${safeCores}/${totalCores}`;
+      ui.objTemp.classList.toggle('done', safeCores === totalCores);
+      ui.objTemp.classList.toggle('warn', safeCores < totalCores);
+
+      const crackingCount = frostFractures.filter((f) => f.state === 'cracking' || f.state === 'broken').length;
+      ui.objFrostCount.textContent = crackingCount > 0 ? `${crackingCount} BRK` : 'OK';
+      ui.objFrost.classList.toggle('done', crackingCount === 0);
+      ui.objFrost.classList.toggle('warn', crackingCount > 0);
     }
   }
 

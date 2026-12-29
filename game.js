@@ -408,7 +408,10 @@
   let frostFractures = [];
   let pyrometerArray = [];
   let selectedFilamentIndex = -1;
+  let selectedLaunchAngle = 0;
   let pyrometerSynced = false;
+  let angledBumpers = [];
+  let launchedFilaments = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1117,7 +1120,14 @@
       { x: 776, y: 304, w: 96, h: 16, state: 'solid', timer: 0, crackLevel: 0, shake: 0, regrow: 1 },
     ];
 
-    // Frost-Value Pyrometer Array: color-coded emitters, animated filaments & matching receivers
+    // Angled reflector bumper walls that redirect launched filaments via indirect rebounds
+    angledBumpers = [
+      { x1: 420, y1: 185, x2: 495, y2: 145, hitFlash: 0 },
+      { x1: 785, y1: 145, x2: 860, y2: 185, hitFlash: 0 },
+      { x1: 400, y1: 375, x2: 465, y2: 430, hitFlash: 0 },
+      { x1: 815, y1: 430, x2: 880, y2: 375, hitFlash: 0 },
+    ];
+    launchedFilaments = [];
     selectedFilamentIndex = -1;
     pyrometerSynced = false;
     pyrometerArray = [
@@ -1812,6 +1822,91 @@
       }
     }
 
+    // Update angled bumper hit flashes & launched rebounding filaments
+    for (const b of angledBumpers) {
+      b.hitFlash = Math.max(0, b.hitFlash - dt * 5);
+    }
+    for (let i = launchedFilaments.length - 1; i >= 0; i--) {
+      const lf = launchedFilaments[i];
+      lf.life -= dt;
+      if (lf.life <= 0) {
+        launchedFilaments.splice(i, 1);
+        continue;
+      }
+      lf.trail.push({ x: lf.x, y: lf.y });
+      if (lf.trail.length > 22) lf.trail.shift();
+
+      lf.x += lf.vx * dt;
+      lf.y += lf.vy * dt;
+
+      // Arena wall soft reflection
+      if (lf.x < ARENA.x + 8) { lf.x = ARENA.x + 8; lf.vx = Math.abs(lf.vx); lf.bounces++; }
+      if (lf.x > ARENA.right - 8) { lf.x = ARENA.right - 8; lf.vx = -Math.abs(lf.vx); lf.bounces++; }
+      if (lf.y < ARENA.y + 8) { lf.y = ARENA.y + 8; lf.vy = Math.abs(lf.vy); lf.bounces++; }
+      if (lf.y > FLOOR_Y - 8) { lf.y = FLOOR_Y - 8; lf.vy = -Math.abs(lf.vy); lf.bounces++; }
+
+      // Exact vector reflection off angled bumper walls
+      for (const b of angledBumpers) {
+        const bx = b.x2 - b.x1;
+        const by = b.y2 - b.y1;
+        const lenSq = bx * bx + by * by || 1;
+        const t = clamp(((lf.x - b.x1) * bx + (lf.y - b.y1) * by) / lenSq, 0, 1);
+        const cx = b.x1 + t * bx;
+        const cy = b.y1 + t * by;
+        const dx = lf.x - cx;
+        const dy = lf.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d < 10 && lf.bounceCooldown <= 0) {
+          const nx = dx / (d || 1);
+          const ny = dy / (d || 1);
+          const dot = lf.vx * nx + lf.vy * ny;
+          lf.vx = lf.vx - 2 * dot * nx;
+          lf.vy = lf.vy - 2 * dot * ny;
+          lf.x = cx + nx * 11;
+          lf.y = cy + ny * 11;
+          lf.bounces += 1;
+          lf.bounceCooldown = 0.06;
+          b.hitFlash = 1;
+          audio.playTone({ freq: 680 + lf.bounces * 110, duration: 0.09, type: 'triangle', volume: 0.055 });
+          spawnBurst(cx, cy, 8, lf.color, 110, 0.3, 2.8);
+        }
+      }
+      if (lf.bounceCooldown > 0) lf.bounceCooldown -= dt;
+
+      // Check collision with matching or mismatched receiver dishes
+      for (const target of pyrometerArray) {
+        if (dist(lf.x, lf.y, target.rx, target.ry) <= 18) {
+          if (!target.matched && lf.color === target.color) {
+            target.matched = true;
+            target.frostValue = target.targetValue;
+            const bonus = lf.bounces > 0 ? lf.bounces * 100 : 0;
+            score += 250 + bonus;
+            audio.playSeal();
+            spawnBurst(target.rx, target.ry, 22, target.color, 160, 0.5, 3.6);
+            addFloatingText(
+              target.rx - 22,
+              target.ry - 20,
+              bonus > 0 ? `BANK +${250 + bonus}` : 'MATCHED +250',
+              target.color
+            );
+            if (!pyrometerSynced && pyrometerArray.every((p) => p.matched)) {
+              pyrometerSynced = true;
+              score += 500;
+              audio.playCycleUp();
+              showCycleBanner('PYROMETER SYNC +500');
+            }
+          } else if (lf.color !== target.color) {
+            target.mismatchFlash = 1;
+            triggerShake(4, 0.12);
+            audio.playTone({ freq: 180, endFreq: 110, duration: 0.14, type: 'sawtooth', volume: 0.06 });
+            addFloatingText(target.rx - 22, target.ry - 20, 'MISMATCH!', '#ff4261');
+          }
+          launchedFilaments.splice(i, 1);
+          break;
+        }
+      }
+    }
+
     // Update brittle frost fractures (crack on proximity, shatter, then re-freeze)
     for (const f of frostFractures) {
       const fcx = f.x + f.w * 0.5;
@@ -2306,7 +2401,9 @@
     drawMachineDynamics();
     drawVentVapor();
     drawMetallicStructures();
+    drawAngledBumpers();
     drawPyrometerArray();
+    drawLaunchedFilaments();
     drawFrozenPlatforms();
     drawFrostFractures();
     drawStorageContainers();
@@ -2768,6 +2865,82 @@
     ctx.restore();
   }
 
+  function drawAngledBumpers() {
+    for (const b of angledBumpers) {
+      ctx.save();
+      const flash = b.hitFlash;
+
+      // Soft reflective glow
+      ctx.strokeStyle = flash > 0.1
+        ? `rgba(255, 255, 255, ${0.45 + flash * 0.45})`
+        : 'rgba(84, 232, 255, 0.25)';
+      ctx.lineWidth = flash > 0.1 ? 18 : 13;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+
+      // Reinforced angled metallic bumper plate
+      ctx.strokeStyle = flash > 0.1 ? '#ffffff' : '#2c5573';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+
+      // Glossy cyan ice-mirror rim
+      ctx.strokeStyle = flash > 0.1 ? '#b8fcff' : '#6cf0ff';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(b.x1, b.y1);
+      ctx.lineTo(b.x2, b.y2);
+      ctx.stroke();
+
+      // Endcap steel bolts
+      for (const [bx, by] of [[b.x1, b.y1], [b.x2, b.y2]]) {
+        ctx.fillStyle = '#0e2234';
+        ctx.strokeStyle = '#9ef4ff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawLaunchedFilaments() {
+    for (const lf of launchedFilaments) {
+      if (lf.trail.length < 2) continue;
+      ctx.save();
+      ctx.strokeStyle = lf.color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath();
+      ctx.moveTo(lf.trail[0].x, lf.trail[0].y);
+      for (let i = 1; i < lf.trail.length; i++) {
+        ctx.lineTo(lf.trail[i].x, lf.trail[i].y);
+      }
+      ctx.lineTo(lf.x, lf.y);
+      ctx.stroke();
+
+      // Bright inner core bead
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(lf.x, lf.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = lf.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function drawPyrometerArray() {
     if (!pyrometerArray.length) return;
     ctx.save();
@@ -2926,25 +3099,106 @@
       ctx.fillText(displayVal, rx - 36, ry);
     });
 
-    // Live draggable/preview filament from selected emitter to mouse cursor
+    // Live controlled-angle launch preview with exact 1-bounce bumper reflection raycast
     if (state === 'playing' && selectedFilamentIndex >= 0) {
       const sel = pyrometerArray[selectedFilamentIndex];
       if (sel && !sel.matched) {
-        ctx.globalAlpha = 0.78;
+        if (input.useMouseAim && elapsed - input.lastMouseMove < 8) {
+          selectedLaunchAngle = clamp(
+            Math.atan2(input.mouseY - sel.ey, input.mouseX - sel.ex),
+            -1.32,
+            1.32
+          );
+        }
+
+        const startX = sel.ex;
+        const startY = sel.ey;
+        const dx = Math.cos(selectedLaunchAngle);
+        const dy = Math.sin(selectedLaunchAngle);
+        let bestT = 560;
+        let hitBumper = null;
+        let hitX = startX + dx * bestT;
+        let hitY = startY + dy * bestT;
+        let hitNx = 0;
+        let hitNy = 0;
+
+        // Ray-segment intersection against angled bumper walls
+        for (const b of angledBumpers) {
+          const sx = b.x2 - b.x1;
+          const sy = b.y2 - b.y1;
+          const denom = dx * sy - dy * sx;
+          if (Math.abs(denom) < 0.0001) continue;
+          const t = ((b.x1 - startX) * sy - (b.y1 - startY) * sx) / denom;
+          const u = ((b.x1 - startX) * dy - (b.y1 - startY) * dx) / denom;
+          if (t > 12 && t < bestT && u >= 0 && u <= 1) {
+            bestT = t;
+            hitBumper = b;
+            hitX = startX + dx * t;
+            hitY = startY + dy * t;
+            const bLen = Math.hypot(sx, sy) || 1;
+            let nx = -sy / bLen;
+            let ny = sx / bLen;
+            if (dx * nx + dy * ny > 0) { nx = -nx; ny = -ny; }
+            hitNx = nx;
+            hitNy = ny;
+          }
+        }
+
+        // Primary aim line
+        ctx.globalAlpha = 0.85;
         ctx.strokeStyle = sel.color;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.4;
         ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -elapsed * 60;
+        ctx.lineDashOffset = -elapsed * 65;
         ctx.beginPath();
-        ctx.moveTo(sel.ex, sel.ey);
-        ctx.quadraticCurveTo(
-          lerp(sel.ex, input.mouseX, 0.5),
-          lerp(sel.ey, input.mouseY, 0.5) + Math.sin(elapsed * 5) * 14,
-          input.mouseX,
-          input.mouseY
-        );
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(hitX, hitY);
         ctx.stroke();
+
+        // Predicted reflected rebound segment after hitting an angled bumper
+        if (hitBumper) {
+          const dot = dx * hitNx + dy * hitNy;
+          const rdx = dx - 2 * dot * hitNx;
+          const rdy = dy - 2 * dot * hitNy;
+          const reflLen = 240;
+
+          ctx.globalAlpha = 0.72;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 6]);
+          ctx.beginPath();
+          ctx.moveTo(hitX, hitY);
+          ctx.lineTo(hitX + rdx * reflLen, hitY + rdy * reflLen);
+          ctx.stroke();
+
+          // Bounce point reticle dot
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(hitX, hitY, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = sel.color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
         ctx.setLineDash([]);
+
+        // Angle readout badge near selected emitter
+        const deg = Math.round((selectedLaunchAngle * 180) / Math.PI);
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = 'rgba(6, 16, 26, 0.88)';
+        ctx.beginPath();
+        ctx.roundRect(sel.ex + 22, sel.ey - 10, 44, 19, 4);
+        ctx.fill();
+        ctx.strokeStyle = sel.color;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${deg >= 0 ? '+' : ''}${deg}°`, sel.ex + 44, sel.ey);
       }
     }
 
@@ -3669,6 +3923,33 @@
           }
         }
         if (handled) return;
+        // 3. Otherwise, launch the selected filament bolt using the controlled launch angle!
+        if (selectedFilamentIndex >= 0) {
+          const sel = pyrometerArray[selectedFilamentIndex];
+          if (sel && !sel.matched) {
+            const ang = clamp(
+              Math.atan2(pos.y - sel.ey, pos.x - sel.ex),
+              -1.32,
+              1.32
+            );
+            selectedLaunchAngle = ang;
+            const speed = 560;
+            launchedFilaments.push({
+              x: sel.ex + Math.cos(ang) * 10,
+              y: sel.ey + Math.sin(ang) * 10,
+              vx: Math.cos(ang) * speed,
+              vy: Math.sin(ang) * speed,
+              color: sel.color,
+              bounces: 0,
+              bounceCooldown: 0,
+              life: 3.5,
+              trail: [{ x: sel.ex, y: sel.ey }],
+            });
+            selectedFilamentIndex = -1;
+            audio.playTone({ freq: 440, endFreq: 780, duration: 0.1, type: 'triangle', volume: 0.055 });
+            return;
+          }
+        }
       }
       input.mouseDown = true;
     } else if (e.button === 2) {

@@ -1250,9 +1250,9 @@
     cycleTimer = 0;
     score = 0;
     sealedCount = 0;
-    breachSpawnTimer = 1.4;
-    wispSpawnTimer = 11;
-    cellSpawnTimer = 12;
+    breachSpawnTimer = 4.2;
+    wispSpawnTimer = 16;
+    cellSpawnTimer = 10;
     shakeTime = 0;
     shakeMag = 0;
 
@@ -1277,9 +1277,9 @@
     drone.recoil = 0;
 
     setupVaultEntities();
-    // Start with one mild thermal breach inside the open corridor side lane
+    // Start Stage 1 gently with one mild thermal breach so players can learn movement & pyrometer controls
     spawnBreach(ARENA.cx + (Math.random() < 0.5 ? -165 : 165), ARENA.cy);
-    showCycleBanner(`CYCLE ${String(cycle).padStart(2, '0')}`);
+    showCycleBanner('STAGE 1 · CRYOGENIC VAULT');
     syncHud(true);
   }
 
@@ -3123,6 +3123,12 @@
     ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.fillText('PYRO', rackX + rackW * 0.5, topY + 10);
+    if (cycle === 1 && !pyrometerSynced && state === 'playing') {
+      ctx.fillStyle = 'rgba(148, 242, 255, 0.85)';
+      ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('KEYS 1-4 · AIM · CLICK', rackX, topY - 12);
+    }
     ctx.restore();
 
     // Draw each channel's emitter, receiver, and active/matched filament

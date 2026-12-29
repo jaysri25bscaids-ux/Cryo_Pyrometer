@@ -455,7 +455,6 @@
   let pyrometerSynced = false;
   let stage1Completed = false;
   let currentStage = 1;
-  let stageTransitionTimer = 0;
   let transitionAlpha = 0;
   let angledBumpers = [];
   let launchedFilaments = [];

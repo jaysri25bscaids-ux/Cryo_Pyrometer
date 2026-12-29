@@ -1300,13 +1300,15 @@
     selectedFilamentIndex = -1;
     pyrometerSynced = false;
 
-    // Harder Stage 2 angled bumper labyrinth requiring multi-bounce bank shots
+    // Difficult Stage 2 multi-bounce angled bumper labyrinth (7 precision deflectors)
     angledBumpers = [
-      { x1: 350, y1: 165, x2: 430, y2: 225, hitFlash: 0 },
-      { x1: 590, y1: 145, x2: 690, y2: 145, hitFlash: 0 },
-      { x1: 840, y1: 220, x2: 920, y2: 160, hitFlash: 0 },
-      { x1: 380, y1: 420, x2: 460, y2: 365, hitFlash: 0 },
-      { x1: 820, y1: 365, x2: 900, y2: 420, hitFlash: 0 },
+      { x1: 320, y1: 170, x2: 395, y2: 230, hitFlash: 0 },
+      { x1: 520, y1: 145, x2: 615, y2: 145, hitFlash: 0 },
+      { x1: 685, y1: 145, x2: 780, y2: 145, hitFlash: 0 },
+      { x1: 870, y1: 225, x2: 945, y2: 165, hitFlash: 0 },
+      { x1: 390, y1: 430, x2: 470, y2: 365, hitFlash: 0 },
+      { x1: 590, y1: 295, x2: 690, y2: 335, hitFlash: 0 },
+      { x1: 810, y1: 365, x2: 890, y2: 430, hitFlash: 0 },
     ];
 
     // Faster, more numerous patrolling dangerous ice cubes

@@ -15,6 +15,38 @@
     get cx() { return this.x + this.w * 0.5; },
     get cy() { return this.y + this.h * 0.5; },
   };
+  const FLOOR_Y = ARENA.bottom - 26; // 590: solid steel vault floor top
+
+  // Frozen platforms & metallic catwalks (one-way top collisions)
+  const PLATFORMS = [
+    { x: 184, y: 478, w: 224, h: 18, kind: 'frozen' },
+    { x: 872, y: 478, w: 224, h: 18, kind: 'frozen' },
+    { x: 492, y: 396, w: 296, h: 18, kind: 'frozen' },
+    { x: 196, y: 304, w: 212, h: 18, kind: 'frozen' },
+    { x: 872, y: 304, w: 212, h: 18, kind: 'frozen' },
+    { x: 536, y: 222, w: 208, h: 16, kind: 'metal' },
+  ];
+
+  // Solid metallic storage containers (full 4-sided AABB collision)
+  const CONTAINERS = [
+    { x: 166, y: FLOOR_Y - 56, w: 86, h: 56, label: 'LN2-A', accent: '#38d6f5' },
+    { x: 1028, y: FLOOR_Y - 56, w: 86, h: 56, label: 'LN2-B', accent: '#38d6f5' },
+    { x: 598, y: FLOOR_Y - 48, w: 84, h: 48, label: 'CRYO', accent: '#ff9c3a' },
+    { x: 222, y: 304 - 38, w: 54, h: 38, label: '04', accent: '#54e8ff' },
+    { x: 1004, y: 304 - 38, w: 54, h: 38, label: '09', accent: '#54e8ff' },
+  ];
+
+  // Metallic support trusses anchoring platforms into floor and ceiling
+  const SUPPORT_COLUMNS = [
+    { x: 206, y1: 322, y2: FLOOR_Y, w: 12 },
+    { x: 376, y1: 322, y2: FLOOR_Y, w: 12 },
+    { x: 892, y1: 322, y2: FLOOR_Y, w: 12 },
+    { x: 1062, y1: 322, y2: FLOOR_Y, w: 12 },
+    { x: 514, y1: 414, y2: FLOOR_Y, w: 12 },
+    { x: 754, y1: 414, y2: FLOOR_Y, w: 12 },
+    { x: 558, y1: ARENA.y, y2: 222, w: 10 },
+    { x: 712, y1: ARENA.y, y2: 222, w: 10 },
+  ];
   const STORAGE_KEY = 'cryogenic_storage_vaults_best_v1';
   const SETTINGS_KEY = 'cryogenic_storage_vaults_settings_v1';
 
@@ -27,9 +59,15 @@
   const CONFIG = {
     cycleDuration: 24, // seconds per cycle
     droneRadius: 19,
-    droneAccel: 1450,
-    droneDrag: 4.8,
-    droneMaxSpeed: 360,
+    droneAccel: 2100,
+    droneAirAccel: 1450,
+    droneGroundDrag: 9.5,
+    droneAirDrag: 2.2,
+    droneMaxSpeed: 335,
+    gravity: 1320,
+    jumpVelocity: -575,
+    coyoteTime: 0.12,
+    jumpBufferTime: 0.12,
     beamRange: 255,
     beamHalfAngle: 0.34, // radians
     beamCoolantDrain: 27, // per second
@@ -336,9 +374,18 @@
 
   const drone = {
     x: ARENA.cx,
-    y: ARENA.cy,
+    y: FLOOR_Y - 22,
     vx: 0,
     vy: 0,
+    hw: 13, // half width for AABB platform collision
+    hh: 20, // half height for AABB platform collision
+    facing: 1, // 1 = right, -1 = left
+    grounded: false,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    dropTimer: 0,
+    invulnTimer: 0,
+    suitIntegrity: 3,
     angle: 0,
     coolant: 100,
     maxCoolant: 100,
@@ -357,6 +404,7 @@
   let breaches = [];
   let wisps = [];
   let cryoCells = [];
+  let iceCubes = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1048,6 +1096,14 @@
     particles = [];
     shockwaves = [];
     floatingTexts = [];
+
+    // Dangerous patrolling ice cubes with crimson hazard cores
+    iceCubes = [
+      { x: 340, y: FLOOR_Y - 30, w: 30, h: 30, minX: 270, maxX: 560, speed: 95, dir: 1, phase: 0 },
+      { x: 900, y: FLOOR_Y - 30, w: 30, h: 30, minX: 700, maxX: 990, speed: 105, dir: -1, phase: 1.5 },
+      { x: 560, y: 396 - 30, w: 30, h: 30, minX: 500, maxX: 750, speed: 120, dir: 1, phase: 2.8 },
+      { x: 920, y: 478 - 30, w: 28, h: 28, minX: 880, maxX: 1060, speed: 92, dir: -1, phase: 4.1 },
+    ];
   }
 
   function getNozzlePos() {
@@ -1087,11 +1143,18 @@
     shakeTime = 0;
     shakeMag = 0;
 
-    drone.x = ARENA.cx;
-    drone.y = ARENA.cy;
+    drone.x = 460;
+    drone.y = FLOOR_Y - drone.hh;
     drone.vx = 0;
     drone.vy = 0;
-    drone.angle = -Math.PI * 0.5;
+    drone.facing = 1;
+    drone.grounded = true;
+    drone.coyoteTimer = 0;
+    drone.jumpBufferTimer = 0;
+    drone.dropTimer = 0;
+    drone.invulnTimer = 0;
+    drone.suitIntegrity = 3;
+    drone.angle = 0;
     drone.coolant = drone.maxCoolant;
     drone.firing = false;
     drone.pulseCooldown = 0;
@@ -1369,7 +1432,7 @@
     audio.updateBeam(false);
     setupVaultEntities();
     drone.x = ARENA.cx;
-    drone.y = ARENA.cy;
+    drone.y = FLOOR_Y - drone.hh;
     openMenuView('main');
   }
 
@@ -1535,75 +1598,175 @@
       showCycleBanner(`CYCLE ${String(cycle).padStart(2, '0')}  +${bonus}`);
     }
 
-    // Drone movement
+    // Smooth platformer horizontal movement (left / right)
+    const moveLeft = input.keys.has('KeyA') || input.keys.has('ArrowLeft');
+    const moveRight = input.keys.has('KeyD') || input.keys.has('ArrowRight');
+    const jumpHeld = input.keys.has('KeyW') || input.keys.has('ArrowUp') || input.keys.has('Space');
+    const dropHeld = input.keys.has('KeyS') || input.keys.has('ArrowDown');
+
     let mx = 0;
-    let my = 0;
-    if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) my -= 1;
-    if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) my += 1;
-    if (input.keys.has('KeyA') || input.keys.has('ArrowLeft')) mx -= 1;
-    if (input.keys.has('KeyD') || input.keys.has('ArrowRight')) mx += 1;
-    const mag = Math.hypot(mx, my);
-    if (mag > 0) {
-      mx /= mag;
-      my /= mag;
-      drone.vx += mx * CONFIG.droneAccel * dt;
-      drone.vy += my * CONFIG.droneAccel * dt;
+    if (moveLeft) mx -= 1;
+    if (moveRight) mx += 1;
+
+    if (mx !== 0) {
+      drone.facing = mx;
+      const accel = drone.grounded ? CONFIG.droneAccel : CONFIG.droneAirAccel;
+      drone.vx += mx * accel * dt;
+    } else {
+      const drag = drone.grounded ? CONFIG.droneGroundDrag : CONFIG.droneAirDrag;
+      drone.vx *= Math.exp(-drag * dt);
+      if (Math.abs(drone.vx) < 4) drone.vx = 0;
+    }
+    drone.vx = clamp(drone.vx, -CONFIG.droneMaxSpeed, CONFIG.droneMaxSpeed);
+
+    // Coyote time & jump buffer for crisp, forgiving jumps
+    if (drone.grounded) {
+      drone.coyoteTimer = CONFIG.coyoteTime;
+    } else {
+      drone.coyoteTimer = Math.max(0, drone.coyoteTimer - dt);
+    }
+    if (drone.jumpBufferTimer > 0) {
+      drone.jumpBufferTimer = Math.max(0, drone.jumpBufferTimer - dt);
+    }
+    if (dropHeld) {
+      drone.dropTimer = 0.18;
+    } else if (drone.dropTimer > 0) {
+      drone.dropTimer = Math.max(0, drone.dropTimer - dt);
     }
 
-    // Apply icy inertial damping
-    const dragFactor = Math.exp(-CONFIG.droneDrag * dt);
-    drone.vx *= dragFactor;
-    drone.vy *= dragFactor;
-
-    const spd = Math.hypot(drone.vx, drone.vy);
-    if (spd > CONFIG.droneMaxSpeed) {
-      const s = CONFIG.droneMaxSpeed / spd;
-      drone.vx *= s;
-      drone.vy *= s;
+    if (drone.jumpBufferTimer > 0 && drone.coyoteTimer > 0) {
+      drone.vy = CONFIG.jumpVelocity;
+      drone.grounded = false;
+      drone.coyoteTimer = 0;
+      drone.jumpBufferTimer = 0;
+      audio.playTone({ freq: 240, endFreq: 520, duration: 0.11, type: 'triangle', volume: 0.055 });
+      spawnBurst(drone.x, drone.y + drone.hh, 7, '#a8f4ff', 75, 0.28, 2.4);
     }
 
+    // Variable jump height when releasing jump early
+    if (!jumpHeld && drone.vy < -180) {
+      drone.vy += CONFIG.gravity * 1.45 * dt;
+    } else {
+      drone.vy += CONFIG.gravity * dt;
+    }
+    drone.vy = Math.min(drone.vy, 760);
+
+    // --- Horizontal axis move & solid container / wall collisions ---
     drone.x += drone.vx * dt;
-    drone.y += drone.vy * dt;
+    const minX = ARENA.x + drone.hw + 4;
+    const maxX = ARENA.right - drone.hw - 4;
+    if (drone.x < minX) { drone.x = minX; drone.vx = 0; }
+    if (drone.x > maxX) { drone.x = maxX; drone.vx = 0; }
 
-    // Keep drone inside the frozen perimeter walls
-    const minX = ARENA.x + CONFIG.droneRadius + 6;
-    const maxX = ARENA.right - CONFIG.droneRadius - 6;
-    const minY = ARENA.y + CONFIG.droneRadius + 6;
-    const maxY = ARENA.bottom - CONFIG.droneRadius - 6;
-    if (drone.x < minX) { drone.x = minX; drone.vx *= -0.3; }
-    if (drone.x > maxX) { drone.x = maxX; drone.vx = Math.min(0, drone.vx * -0.3); }
-    if (drone.y < minY) { drone.y = minY; drone.vy *= -0.3; }
-    if (drone.y > maxY) { drone.y = maxY; drone.vy = Math.min(0, drone.vy * -0.3); }
-
-    // Smooth circular separation from cryo-pods
-    for (const pod of pods) {
-      const d = dist(drone.x, drone.y, pod.x, pod.y);
-      const minD = CONFIG.droneRadius + pod.r + 2;
-      if (d < minD && d > 0.001) {
-        const nx = (drone.x - pod.x) / d;
-        const ny = (drone.y - pod.y) / d;
-        drone.x = pod.x + nx * minD;
-        drone.y = pod.y + ny * minD;
+    for (const c of CONTAINERS) {
+      const overlapY = drone.y + drone.hh > c.y + 3 && drone.y - drone.hh < c.y + c.h - 3;
+      const overlapX = drone.x + drone.hw > c.x && drone.x - drone.hw < c.x + c.w;
+      if (overlapX && overlapY) {
+        if (drone.vx > 0) {
+          drone.x = c.x - drone.hw;
+          drone.vx = 0;
+        } else if (drone.vx < 0) {
+          drone.x = c.x + c.w + drone.hw;
+          drone.vx = 0;
+        }
       }
     }
 
-    // Drone aiming
+    // --- Vertical axis move & floor / container / one-way platform collisions ---
+    const prevBottom = drone.y + drone.hh;
+    drone.y += drone.vy * dt;
+    drone.grounded = false;
+
+    // Ceiling clamp
+    if (drone.y - drone.hh < ARENA.y + 4) {
+      drone.y = ARENA.y + drone.hh + 4;
+      if (drone.vy < 0) drone.vy = 0;
+    }
+
+    // Floor clamp
+    if (drone.y + drone.hh >= FLOOR_Y) {
+      drone.y = FLOOR_Y - drone.hh;
+      drone.vy = 0;
+      drone.grounded = true;
+    }
+
+    // Solid containers (top & bottom faces)
+    for (const c of CONTAINERS) {
+      const overlapX = drone.x + drone.hw - 2 > c.x && drone.x - drone.hw + 2 < c.x + c.w;
+      if (!overlapX) continue;
+      if (drone.vy >= 0 && prevBottom <= c.y + 10 && drone.y + drone.hh >= c.y) {
+        drone.y = c.y - drone.hh;
+        drone.vy = 0;
+        drone.grounded = true;
+      } else if (drone.vy < 0 && drone.y - drone.hh <= c.y + c.h && prevBottom > c.y + c.h) {
+        drone.y = c.y + c.h + drone.hh;
+        drone.vy = 0;
+      }
+    }
+
+    // One-way frozen & metallic platforms (land cleanly from above)
+    if (drone.vy >= 0 && drone.dropTimer <= 0) {
+      for (const p of PLATFORMS) {
+        const withinX = drone.x + drone.hw - 2 > p.x && drone.x - drone.hw + 2 < p.x + p.w;
+        if (withinX && prevBottom <= p.y + 10 && drone.y + drone.hh >= p.y) {
+          drone.y = p.y - drone.hh;
+          drone.vy = 0;
+          drone.grounded = true;
+        }
+      }
+    }
+
+    // Dangerous ice cube patrols & hazard collision
+    if (drone.invulnTimer > 0) {
+      drone.invulnTimer = Math.max(0, drone.invulnTimer - dt);
+    }
+    for (const ic of iceCubes) {
+      ic.phase += dt * 4.2;
+      ic.x += ic.speed * ic.dir * dt;
+      if (ic.x <= ic.minX) {
+        ic.x = ic.minX;
+        ic.dir = 1;
+      } else if (ic.x + ic.w >= ic.maxX) {
+        ic.x = ic.maxX - ic.w;
+        ic.dir = -1;
+      }
+
+      if (drone.invulnTimer <= 0) {
+        const hitX = drone.x + drone.hw - 3 > ic.x + 2 && drone.x - drone.hw + 3 < ic.x + ic.w - 2;
+        const hitY = drone.y + drone.hh - 2 > ic.y + 3 && drone.y - drone.hh + 3 < ic.y + ic.h - 2;
+        if (hitX && hitY) {
+          drone.invulnTimer = 1.25;
+          drone.suitIntegrity -= 1;
+          const knockDir = drone.x < ic.x + ic.w * 0.5 ? -1 : 1;
+          drone.vx = knockDir * 290;
+          drone.vy = -340;
+          drone.grounded = false;
+          triggerShake(10, 0.3);
+          audio.playPodLost();
+          spawnBurst(drone.x, drone.y, 18, '#ff4d6d', 170, 0.45, 3.6);
+          addFloatingText(drone.x, drone.y - 26, 'ICE HIT!', '#ff6b81');
+          if (drone.suitIntegrity <= 0) {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+    }
+
+    // Aiming (mouse or facing direction)
     if (input.useMouseAim && elapsed - input.lastMouseMove < 6) {
       const targetAngle = Math.atan2(input.mouseY - drone.y, input.mouseX - drone.x);
       drone.angle += angleDiff(drone.angle, targetAngle) * Math.min(1, dt * 18);
-    } else if (mag > 0) {
-      const targetAngle = Math.atan2(my, mx);
-      drone.angle += angleDiff(drone.angle, targetAngle) * Math.min(1, dt * 12);
+    } else {
+      const targetAngle = drone.facing === 1 ? 0 : Math.PI;
+      drone.angle += angleDiff(drone.angle, targetAngle) * Math.min(1, dt * 16);
     }
 
     // Refill pad check
     drone.onPad = false;
-    drone.walkPhase = 0;
-    drone.stepTimer = 0;
-    drone.recoil = 0;
     for (const rp of refillPads) {
       rp.phase += dt * 2.2;
-      if (dist(drone.x, drone.y, rp.x, rp.y) <= rp.r + 12) {
+      if (dist(drone.x, drone.y, rp.x, rp.y) <= rp.r + 16) {
         drone.onPad = true;
       }
     }
@@ -1996,11 +2159,15 @@
 
     drawMachineDynamics();
     drawVentVapor();
+    drawMetallicStructures();
+    drawFrozenPlatforms();
+    drawStorageContainers();
     drawFootprints();
     drawRefillPads();
     drawBreaches();
     drawCryoCells();
     drawPods();
+    drawDangerousIceCubes();
     drawExplorerHeadlamp();
     drawBeam();
     drawShockwaves();
@@ -2407,6 +2574,217 @@
     }
   }
 
+  function drawMetallicStructures() {
+    ctx.save();
+    // Solid metallic vault floor slab
+    const floorGrad = ctx.createLinearGradient(ARENA.x, FLOOR_Y, ARENA.x, ARENA.bottom);
+    floorGrad.addColorStop(0, '#365c78');
+    floorGrad.addColorStop(0.25, '#1d3952');
+    floorGrad.addColorStop(1, '#0e1e2e');
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(ARENA.x, FLOOR_Y, ARENA.w, ARENA.bottom - FLOOR_Y);
+
+    // Top frost glaze on floor deck
+    ctx.fillStyle = 'rgba(182, 240, 255, 0.32)';
+    ctx.fillRect(ARENA.x, FLOOR_Y, ARENA.w, 4);
+
+    // Vertical industrial I-beam support columns & X-bracing
+    for (const col of SUPPORT_COLUMNS) {
+      const g = ctx.createLinearGradient(col.x, 0, col.x + col.w, 0);
+      g.addColorStop(0, '#13273b');
+      g.addColorStop(0.5, '#3b6280');
+      g.addColorStop(1, '#102233');
+      ctx.fillStyle = g;
+      ctx.fillRect(col.x, col.y1, col.w, col.y2 - col.y1);
+      ctx.strokeStyle = 'rgba(120, 212, 245, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(col.x, col.y1, col.w, col.y2 - col.y1);
+
+      // Bolt rungs along columns
+      ctx.fillStyle = 'rgba(190, 238, 255, 0.28)';
+      for (let ry = col.y1 + 14; ry < col.y2 - 10; ry += 26) {
+        ctx.fillRect(col.x + 3, ry, col.w - 6, 3);
+      }
+    }
+
+    // Subtle steel diagonal cross-braces under center platform
+    ctx.strokeStyle = 'rgba(58, 102, 134, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(526, 414);
+    ctx.lineTo(754, FLOOR_Y);
+    ctx.moveTo(754, 414);
+    ctx.lineTo(526, FLOOR_Y);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawFrozenPlatforms() {
+    for (const p of PLATFORMS) {
+      ctx.save();
+      // Drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.fillRect(p.x + 4, p.y + 6, p.w, p.h);
+
+      if (p.kind === 'frozen') {
+        // Steel underside girder
+        ctx.fillStyle = '#1b3852';
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y + 6, p.w, p.h - 4, 4);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(120, 215, 245, 0.42)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Thick glossy frozen ice shelf cap
+        const iceGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + 11);
+        iceGrad.addColorStop(0, '#dcfaff');
+        iceGrad.addColorStop(0.55, '#68d9f5');
+        iceGrad.addColorStop(1, '#268ab0');
+        ctx.fillStyle = iceGrad;
+        ctx.beginPath();
+        ctx.roundRect(p.x - 2, p.y, p.w + 4, 10, [5, 5, 3, 3]);
+        ctx.fill();
+
+        // Small hanging icicles underneath platform
+        ctx.fillStyle = 'rgba(170, 242, 255, 0.65)';
+        for (let ix = p.x + 18; ix < p.x + p.w - 18; ix += 34) {
+          const ih = 7 + ((ix * 13) % 9);
+          ctx.beginPath();
+          ctx.moveTo(ix - 4, p.y + p.h);
+          ctx.lineTo(ix + 4, p.y + p.h);
+          ctx.lineTo(ix, p.y + p.h + ih);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        // Industrial metallic catwalk
+        const mg = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+        mg.addColorStop(0, '#5a829e');
+        mg.addColorStop(0.45, '#2b4d66');
+        mg.addColorStop(1, '#162b3d');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, 3);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(165, 228, 250, 0.45)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Safety grate dashes
+        ctx.fillStyle = 'rgba(255, 178, 66, 0.35)';
+        for (let hx = p.x + 10; hx < p.x + p.w - 14; hx += 22) {
+          ctx.fillRect(hx, p.y + 3, 10, 3);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawStorageContainers() {
+    for (const c of CONTAINERS) {
+      ctx.save();
+      // Shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillRect(c.x + 4, c.y + 5, c.w, c.h);
+
+      // Corrugated steel crate body
+      const cg = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
+      cg.addColorStop(0, '#2e516d');
+      cg.addColorStop(0.5, '#1b354b');
+      cg.addColorStop(1, '#102130');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.roundRect(c.x, c.y, c.w, c.h, 5);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(128, 220, 250, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Vertical corrugation ribs
+      ctx.fillStyle = 'rgba(8, 20, 34, 0.38)';
+      for (let rx = c.x + 12; rx < c.x + c.w - 10; rx += 14) {
+        ctx.fillRect(rx, c.y + 10, 4, c.h - 18);
+      }
+
+      // Accent top safety band
+      ctx.fillStyle = c.accent;
+      ctx.fillRect(c.x + 4, c.y + 4, c.w - 8, 4);
+
+      // Frosted snow cap highlight
+      ctx.fillStyle = 'rgba(215, 248, 255, 0.38)';
+      ctx.beginPath();
+      ctx.roundRect(c.x + 2, c.y, c.w - 4, 4, 2);
+      ctx.fill();
+
+      // Stencil label badge
+      ctx.fillStyle = 'rgba(225, 248, 255, 0.85)';
+      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(c.label, c.x + c.w * 0.5, c.y + c.h * 0.58);
+
+      ctx.restore();
+    }
+  }
+
+  function drawDangerousIceCubes() {
+    for (const ic of iceCubes) {
+      const cx = ic.x + ic.w * 0.5;
+      const cy = ic.y + ic.h * 0.5;
+      const pulse = 0.5 + 0.5 * Math.sin(ic.phase);
+
+      ctx.save();
+      // Danger red-cyan frost glow
+      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, ic.w * 1.15);
+      glow.addColorStop(0, `rgba(255, 66, 97, ${0.32 + pulse * 0.25})`);
+      glow.addColorStop(0.55, 'rgba(84, 232, 255, 0.22)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ic.w * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Translucent crystalline cube body
+      const ig = ctx.createLinearGradient(ic.x, ic.y, ic.x + ic.w, ic.y + ic.h);
+      ig.addColorStop(0, '#e6fcff');
+      ig.addColorStop(0.45, '#5ad6f5');
+      ig.addColorStop(1, '#1d6c91');
+      ctx.fillStyle = ig;
+      ctx.strokeStyle = '#ff6b81';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(ic.x, ic.y, ic.w, ic.h, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sharp crystalline spikes along all four sides
+      ctx.fillStyle = '#c8f8ff';
+      const midX = cx;
+      const midY = cy;
+      const sp = 7;
+      // Top spike
+      ctx.beginPath(); ctx.moveTo(midX - 5, ic.y); ctx.lineTo(midX, ic.y - sp); ctx.lineTo(midX + 5, ic.y); ctx.closePath(); ctx.fill();
+      // Left spike
+      ctx.beginPath(); ctx.moveTo(ic.x, midY - 5); ctx.lineTo(ic.x - sp, midY); ctx.lineTo(ic.x, midY + 5); ctx.closePath(); ctx.fill();
+      // Right spike
+      ctx.beginPath(); ctx.moveTo(ic.x + ic.w, midY - 5); ctx.lineTo(ic.x + ic.w + sp, midY); ctx.lineTo(ic.x + ic.w, midY + 5); ctx.closePath(); ctx.fill();
+
+      // Pulsing crimson hazard core
+      ctx.fillStyle = `rgba(255, 58, 92, ${0.7 + pulse * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.5 + pulse * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx - 1.5, cy - 1.5, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   function drawFootprints() {
     for (const fp of footprints) {
       const alpha = (fp.life / fp.maxLife) * 0.24;
@@ -2795,6 +3173,10 @@
     }
 
     input.keys.add(e.code);
+
+    if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') {
+      drone.jumpBufferTimer = CONFIG.jumpBufferTime;
+    }
 
     if (e.code === 'Escape' && state === 'title' && menuView !== 'main') {
       openMenuView('main');

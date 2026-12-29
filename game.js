@@ -240,6 +240,32 @@
       });
     }
 
+    playFootstep() {
+      this.playTone({ freq: 155 + Math.random() * 45, endFreq: 95, duration: 0.045, type: 'triangle', volume: 0.022 });
+    }
+
+    playFilamentLaunch() {
+      this.playTone({ freq: 380, endFreq: 920, duration: 0.12, type: 'triangle', volume: 0.065 });
+      this.playTone({ freq: 620, endFreq: 1280, duration: 0.09, type: 'sine', volume: 0.04 });
+    }
+
+    playBumperBounce(bounceCount = 1) {
+      const base = 660 + Math.min(bounceCount, 5) * 115;
+      this.playTone({ freq: base, endFreq: base * 1.18, duration: 0.09, type: 'triangle', volume: 0.06 });
+    }
+
+    playKilnActivate() {
+      this.playTone({ freq: 130, endFreq: 210, duration: 0.28, type: 'sawtooth', volume: 0.045 });
+    }
+
+    playStageComplete() {
+      [523, 659, 784, 1046, 1318].forEach((f, idx) => {
+        setTimeout(() => {
+          this.playTone({ freq: f, duration: 0.28, type: 'triangle', volume: 0.075 });
+        }, idx * 85);
+      });
+    }
+
     playPodCritical() {
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
@@ -2018,7 +2044,7 @@
           lf.bounces += 1;
           lf.bounceCooldown = 0.06;
           b.hitFlash = 1;
-          audio.playTone({ freq: 680 + lf.bounces * 110, duration: 0.09, type: 'triangle', volume: 0.055 });
+          audio.playBumperBounce(lf.bounces);
           spawnBurst(cx, cy, 8, lf.color, 110, 0.3, 2.8);
         }
       }
@@ -2112,6 +2138,7 @@
           k.active = true;
           k.temp = 340;
           k.state = 'ACTIVE';
+          audio.playKilnActivate();
         }
       }
     }
@@ -2165,7 +2192,7 @@
       if (currentStage === 1 && !stage1Completed && allKilnsRegulated && allCoresSafe) {
         stage1Completed = true;
         score += 750;
-        audio.playCycleUp();
+        audio.playStageComplete();
         spawnBurst(ARENA.cx, ARENA.cy, 36, '#69ff9c', 220, 0.75, 4.2);
         spawnBurst(ARENA.cx, ARENA.cy, 24, '#54e8ff', 180, 0.65, 3.6);
         showStageComplete(1);
@@ -2173,7 +2200,7 @@
       }
       if (currentStage === 2 && allKilnsRegulated && allCoresSafe && pyrometerArray.every((p) => p.matched)) {
         score += 1200;
-        audio.playCycleUp();
+        audio.playStageComplete();
         spawnBurst(ARENA.cx, ARENA.cy, 48, '#69ff9c', 260, 0.85, 4.5);
         showStageComplete(2);
         return;
@@ -2327,6 +2354,7 @@
           maxLife: 2.0,
         });
         if (footprints.length > 26) footprints.shift();
+        audio.playFootstep();
       }
     }
     updateFootprints(dt);
@@ -4456,7 +4484,7 @@
               trail: [{ x: sel.ex, y: sel.ey }],
             });
             selectedFilamentIndex = -1;
-            audio.playTone({ freq: 440, endFreq: 780, duration: 0.1, type: 'triangle', volume: 0.055 });
+            audio.playFilamentLaunch();
             return;
           }
         }

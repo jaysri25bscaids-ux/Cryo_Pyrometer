@@ -3111,76 +3111,119 @@
           );
         }
 
-        const startX = sel.ex;
-        const startY = sel.ey;
-        const dx = Math.cos(selectedLaunchAngle);
-        const dy = Math.sin(selectedLaunchAngle);
-        let bestT = 560;
-        let hitBumper = null;
-        let hitX = startX + dx * bestT;
-        let hitY = startY + dy * bestT;
-        let hitNx = 0;
-        let hitNy = 0;
+        // Multi-bounce accurate raycast preview (exact vector reflection off angled bumpers)
+        let curX = sel.ex;
+        let curY = sel.ey;
+        let curDx = Math.cos(selectedLaunchAngle);
+        let curDy = Math.sin(selectedLaunchAngle);
+        const maxBounces = 3;
 
-        // Ray-segment intersection against angled bumper walls
-        for (const b of angledBumpers) {
-          const sx = b.x2 - b.x1;
-          const sy = b.y2 - b.y1;
-          const denom = dx * sy - dy * sx;
-          if (Math.abs(denom) < 0.0001) continue;
-          const t = ((b.x1 - startX) * sy - (b.y1 - startY) * sx) / denom;
-          const u = ((b.x1 - startX) * dy - (b.y1 - startY) * dx) / denom;
-          if (t > 12 && t < bestT && u >= 0 && u <= 1) {
-            bestT = t;
-            hitBumper = b;
-            hitX = startX + dx * t;
-            hitY = startY + dy * t;
-            const bLen = Math.hypot(sx, sy) || 1;
-            let nx = -sy / bLen;
-            let ny = sx / bLen;
-            if (dx * nx + dy * ny > 0) { nx = -nx; ny = -ny; }
-            hitNx = nx;
-            hitNy = ny;
+        for (let seg = 0; seg < maxBounces; seg++) {
+          let bestT = 900;
+          let hitKind = null;
+          let hitX = curX + curDx * bestT;
+          let hitY = curY + curDy * bestT;
+          let hitNx = 0;
+          let hitNy = 0;
+
+          // 1. Intersect angled bumper walls
+          for (const b of angledBumpers) {
+            const sx = b.x2 - b.x1;
+            const sy = b.y2 - b.y1;
+            const denom = curDx * sy - curDy * sx;
+            if (Math.abs(denom) < 0.0001) continue;
+            const t = ((b.x1 - curX) * sy - (b.y1 - curY) * sx) / denom;
+            const u = ((b.x1 - curX) * curDy - (b.y1 - curY) * curDx) / denom;
+            if (t > 10 && t < bestT && u >= 0 && u <= 1) {
+              bestT = t;
+              hitKind = 'bumper';
+              hitX = curX + curDx * t;
+              hitY = curY + curDy * t;
+              const bLen = Math.hypot(sx, sy) || 1;
+              let nx = -sy / bLen;
+              let ny = sx / bLen;
+              if (curDx * nx + curDy * ny > 0) { nx = -nx; ny = -ny; }
+              hitNx = nx;
+              hitNy = ny;
+            }
           }
-        }
 
-        // Primary aim line
-        ctx.globalAlpha = 0.85;
-        ctx.strokeStyle = sel.color;
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -elapsed * 65;
-        ctx.beginPath();
-        ctx.moveTo(startX, startY);
-        ctx.lineTo(hitX, hitY);
-        ctx.stroke();
+          // 2. Intersect arena boundary walls
+          if (curDx > 0.001) {
+            const t = (ARENA.right - 8 - curX) / curDx;
+            if (t > 8 && t < bestT) { bestT = t; hitKind = 'wall'; hitX = curX + curDx * t; hitY = curY + curDy * t; hitNx = -1; hitNy = 0; }
+          } else if (curDx < -0.001) {
+            const t = (ARENA.x + 8 - curX) / curDx;
+            if (t > 8 && t < bestT) { bestT = t; hitKind = 'wall'; hitX = curX + curDx * t; hitY = curY + curDy * t; hitNx = 1; hitNy = 0; }
+          }
+          if (curDy > 0.001) {
+            const t = (FLOOR_Y - 8 - curY) / curDy;
+            if (t > 8 && t < bestT) { bestT = t; hitKind = 'wall'; hitX = curX + curDx * t; hitY = curY + curDy * t; hitNx = 0; hitNy = -1; }
+          } else if (curDy < -0.001) {
+            const t = (ARENA.y + 8 - curY) / curDy;
+            if (t > 8 && t < bestT) { bestT = t; hitKind = 'wall'; hitX = curX + curDx * t; hitY = curY + curDy * t; hitNx = 0; hitNy = 1; }
+          }
 
-        // Predicted reflected rebound segment after hitting an angled bumper
-        if (hitBumper) {
-          const dot = dx * hitNx + dy * hitNy;
-          const rdx = dx - 2 * dot * hitNx;
-          const rdy = dy - 2 * dot * hitNy;
-          const reflLen = 240;
+          // 3. Stop preview if ray hits a receiver dish (highlight matching target!)
+          let hitReceiver = null;
+          for (const rec of pyrometerArray) {
+            const fx = rec.rx - curX;
+            const fy = rec.ry - curY;
+            const proj = fx * curDx + fy * curDy;
+            if (proj > 10 && proj < bestT) {
+              const perpSq = fx * fx + fy * fy - proj * proj;
+              if (perpSq <= 18 * 18) {
+                bestT = proj;
+                hitKind = 'receiver';
+                hitReceiver = rec;
+                hitX = curX + curDx * proj;
+                hitY = curY + curDy * proj;
+              }
+            }
+          }
 
-          ctx.globalAlpha = 0.72;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([5, 6]);
+          // Draw segment
+          ctx.globalAlpha = seg === 0 ? 0.88 : Math.max(0.32, 0.72 - seg * 0.18);
+          ctx.strokeStyle = seg === 0 ? sel.color : '#ffffff';
+          ctx.lineWidth = seg === 0 ? 2.4 : 1.8;
+          ctx.setLineDash([8, 6]);
+          ctx.lineDashOffset = -elapsed * 65;
           ctx.beginPath();
-          ctx.moveTo(hitX, hitY);
-          ctx.lineTo(hitX + rdx * reflLen, hitY + rdy * reflLen);
+          ctx.moveTo(curX, curY);
+          ctx.lineTo(hitX, hitY);
           ctx.stroke();
 
-          // Bounce point reticle dot
-          ctx.setLineDash([]);
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(hitX, hitY, 5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = sel.color;
-          ctx.lineWidth = 2;
-          ctx.stroke();
+          if (hitKind === 'receiver' && hitReceiver) {
+            const isMatch = hitReceiver.color === sel.color && !hitReceiver.matched;
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 0.95;
+            ctx.strokeStyle = isMatch ? sel.color : '#ff4261';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(hitReceiver.rx, hitReceiver.ry, 18, 0, Math.PI * 2);
+            ctx.stroke();
+            break;
+          }
+
+          if (hitKind === 'bumper' || hitKind === 'wall') {
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(hitX, hitY, hitKind === 'bumper' ? 5 : 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = sel.color;
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+
+            const dot = curDx * hitNx + curDy * hitNy;
+            curDx = curDx - 2 * dot * hitNx;
+            curDy = curDy - 2 * dot * hitNy;
+            curX = hitX + hitNx * 4;
+            curY = hitY + hitNy * 4;
+          } else {
+            break;
+          }
         }
         ctx.setLineDash([]);
 

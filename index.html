@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cryogenic Storage Vaults</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+    <canvas id="gameCanvas" aria-label="Cryogenic Storage Vaults Game Canvas"></canvas>
+
+    <!-- In-game HUD -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="hud-pill">
+          <span class="hud-label">CYCLE</span>
+          <span id="hudCycle" class="hud-value">01</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">SCORE</span>
+          <span id="hudScore" class="hud-value">00000</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">PODS</span>
+          <span id="hudPods" class="hud-value">6/6</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-meter">
+          <div class="hud-meter-header">
+            <span class="hud-label">LN₂ PRESSURE</span>
+            <span id="hudCoolantText" class="hud-value-sm">100%</span>
+          </div>
+          <div class="meter-track">
+            <div id="hudCoolantBar" class="meter-fill meter-cyan"></div>
+          </div>
+        </div>
+        <div class="hud-meter">
+          <div class="hud-meter-header">
+            <span class="hud-label">VAULT TEMP</span>
+            <span id="hudTempText" class="hud-value-sm">-196°C</span>
+          </div>
+          <div class="meter-track">
+            <div id="hudTempBar" class="meter-fill meter-temp"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill pulse-pill" id="hudPulsePill">
+          <span class="hud-label">PULSE</span>
+          <span id="hudPulseStatus" class="hud-value-sm ready">READY</span>
+        </div>
+        <button id="btnMute" class="hud-btn" type="button" title="Toggle Audio (M)" aria-label="Toggle Audio">
+          <span id="muteIcon">SFX ON</span>
+        </button>
+        <button id="btnPause" class="hud-btn" type="button" title="Pause (P / Esc)" aria-label="Pause Game">
+          <span>PAUSE</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Title Screen Overlay -->
+    <section id="titleOverlay" class="overlay overlay-visible">
+      <div class="panel title-panel">
+        <div class="eyebrow">SECTOR 07 // SUB-ZERO CONTAINMENT</div>
+        <h1 class="game-title">CRYOGENIC<br /><span>STORAGE VAULTS</span></h1>
+        <p class="subtitle">
+          Seal thermal breaches, dissipate heat wisps, and keep every cryo-pod frozen at <strong>-196°C</strong>.
+        </p>
+
+        <div class="controls-grid">
+          <div class="control-item"><kbd>WASD</kbd> / <kbd>ARROWS</kbd><span>Pilot Drone</span></div>
+          <div class="control-item"><kbd>MOUSE</kbd> + <kbd>CLICK</kbd> / <kbd>SPACE</kbd><span>LN₂ Cryo-Beam</span></div>
+          <div class="control-item"><kbd>SHIFT</kbd> / <kbd>E</kbd> / <kbd>R-CLICK</kbd><span>Cryo-Pulse Burst</span></div>
+          <div class="control-item"><kbd>P</kbd> / <kbd>ESC</kbd> · <kbd>M</kbd><span>Pause · Mute</span></div>
+        </div>
+
+        <div class="title-actions">
+          <button id="btnStart" class="btn-primary" type="button">INITIALIZE VAULT</button>
+          <div class="best-badge">BEST: <span id="titleBestScore">00000</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pauseOverlay" class="overlay">
+      <div class="panel compact-panel">
+        <div class="eyebrow">SYSTEM STANDBY</div>
+        <h2 class="panel-title">VAULT PAUSED</h2>
+        <div class="panel-actions">
+          <button id="btnResume" class="btn-primary" type="button">RESUME</button>
+          <button id="btnRestartPause" class="btn-secondary" type="button">RESTART</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameOverOverlay" class="overlay">
+      <div class="panel compact-panel danger-panel">
+        <div class="eyebrow danger-text">CONTAINMENT BREACH</div>
+        <h2 class="panel-title">VAULT THAWED</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">SCORE</span>
+            <span id="statScore" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">BEST</span>
+            <span id="statBest" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">CYCLE</span>
+            <span id="statCycle" class="stat-value">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SEALED</span>
+            <span id="statSealed" class="stat-value">0</span>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button id="btnRestart" class="btn-primary" type="button">REINITIALIZE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Brief cycle banner -->
+    <div id="cycleBanner" class="cycle-banner" aria-live="polite">
+      <span id="cycleBannerText">CYCLE 01</span>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

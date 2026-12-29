@@ -1113,11 +1113,11 @@
       { x: 920, y: 478 - 30, w: 28, h: 28, minX: 880, maxX: 1060, speed: 92, dir: -1, phase: 4.1 },
     ];
 
-    // Multiple kiln zones with individual temperature indicators and activation states
+    // Multiple kiln zones with individual temperature indicators, activation states & pyrometer circuit links
     kilnZones = [
-      { id: 'KILN-1', x: 256, y: FLOOR_Y - 12, w: 120, h: 12, temp: 260, minTemp: 120, maxTemp: 950, active: false, state: 'IDLE', cooldown: 0 },
-      { id: 'KILN-2', x: 580, y: 396 - 12, w: 120, h: 12, temp: 620, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
-      { id: 'KILN-3', x: 904, y: FLOOR_Y - 12, w: 120, h: 12, temp: 510, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-1', channelId: 'CH-1', color: '#54e8ff', x: 256, y: FLOOR_Y - 12, w: 120, h: 12, temp: 260, minTemp: 120, maxTemp: 950, active: false, state: 'IDLE', cooldown: 0 },
+      { id: 'KILN-2', channelId: 'CH-2', color: '#ffaa3b', x: 580, y: 396 - 12, w: 120, h: 12, temp: 620, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+      { id: 'KILN-3', channelId: 'CH-3', color: '#ff56c8', x: 904, y: FLOOR_Y - 12, w: 120, h: 12, temp: 510, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
     ];
 
     // Brittle frost fractures spanning key gaps (crack and break on approach or step)
@@ -1916,14 +1916,22 @@
       }
     }
 
-    // Update kiln zones: individual heating, cooling, overheat & activation states
+    // Update kiln zones: individual heating, cooling, overheat, activation & pyrometer-circuit regulation
     for (const k of kilnZones) {
       const kcx = k.x + k.w * 0.5;
       const kcy = k.y + k.h * 0.5;
+      const circuit = pyrometerArray.find((ch) => ch.id === k.channelId);
+      const circuitMatched = Boolean(circuit && circuit.matched) || pyrometerSynced;
       const beamHitting = drone.firing && dist(drone.x, drone.y, kcx, kcy) <= CONFIG.beamRange + 60 &&
         Math.abs(angleDiff(drone.angle, Math.atan2(kcy - drone.y, kcx - drone.x))) <= CONFIG.beamHalfAngle + 0.25;
 
-      if (beamHitting) {
+      if (circuitMatched) {
+        // Matched pyrometer filament circuit actively regulates the kiln down to safe temperature
+        const targetTemp = 150;
+        k.temp = Math.max(targetTemp, k.temp - (beamHitting ? 240 : 105) * dt);
+        k.active = false;
+        k.state = 'REGULATED';
+      } else if (beamHitting) {
         k.temp = Math.max(k.minTemp, k.temp - 210 * dt);
         k.state = 'COOLING';
         if (Math.random() < 0.3) {
@@ -3377,7 +3385,10 @@
 
       let stateColor = '#6f8ea6';
       let glowColor = 'rgba(111, 142, 166, 0.12)';
-      if (k.state === 'COOLING') {
+      if (k.state === 'REGULATED') {
+        stateColor = '#69ff9c';
+        glowColor = 'rgba(105, 255, 156, 0.28)';
+      } else if (k.state === 'COOLING') {
         stateColor = '#54e8ff';
         glowColor = 'rgba(84, 232, 255, 0.35)';
       } else if (k.state === 'OVERHEAT') {
@@ -3432,12 +3443,17 @@
       ctx.roundRect(barX + 1, barY + 1, Math.max(4, (barW - 2) * ratio), 6, 3);
       ctx.fill();
 
-      // Label: ID, live °C readout & activation state
+      // Label: ID, linked circuit dot, live °C readout & activation state
+      ctx.fillStyle = k.color || stateColor;
+      ctx.beginPath();
+      ctx.arc(barX - 8, barY + 4, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillStyle = stateColor;
-      ctx.fillText(`${k.id} · ${Math.round(k.temp)}°C · ${k.state}`, kcx, barY - 3);
+      ctx.fillText(`${k.id} [${k.channelId}] · ${Math.round(k.temp)}°C · ${k.state}`, kcx, barY - 3);
 
       ctx.restore();
     }

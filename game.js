@@ -346,6 +346,10 @@
     pulseCooldown: 0,
     onPad: false,
     thrusterPhase: 0,
+    walkPhase: 0,
+    stepTimer: 0,
+    stepSide: 1,
+    recoil: 0,
   };
 
   let pods = [];
@@ -353,6 +357,7 @@
   let breaches = [];
   let wisps = [];
   let cryoCells = [];
+  let footprints = [];
   let particles = [];
   let shockwaves = [];
   let floatingTexts = [];
@@ -1039,9 +1044,21 @@
     breaches = [];
     wisps = [];
     cryoCells = [];
+    footprints = [];
     particles = [];
     shockwaves = [];
     floatingTexts = [];
+  }
+
+  function getNozzlePos() {
+    const localX = 27 - drone.recoil * 4;
+    const localY = 9;
+    const c = Math.cos(drone.angle);
+    const s = Math.sin(drone.angle);
+    return {
+      x: drone.x + localX * c - localY * s,
+      y: drone.y + localX * s + localY * c,
+    };
   }
 
   function createPod(label, x, y) {
@@ -1079,6 +1096,9 @@
     drone.firing = false;
     drone.pulseCooldown = 0;
     drone.onPad = false;
+    drone.walkPhase = 0;
+    drone.stepTimer = 0;
+    drone.recoil = 0;
 
     setupVaultEntities();
     // Start with one mild thermal breach inside the open corridor side lane
@@ -1403,6 +1423,22 @@
     drone.y += dy * dt * 2.2;
     drone.angle = Math.atan2(dy, dx);
     drone.thrusterPhase += dt * 10;
+    drone.walkPhase += dt * 7.5;
+    drone.stepTimer -= dt;
+    if (drone.stepTimer <= 0) {
+      drone.stepTimer = 0.28;
+      drone.stepSide *= -1;
+      const perpX = -Math.sin(drone.angle) * 6 * drone.stepSide;
+      const perpY = Math.cos(drone.angle) * 6 * drone.stepSide;
+      footprints.push({
+        x: drone.x + perpX,
+        y: drone.y + perpY,
+        angle: drone.angle,
+        life: 1.8,
+        maxLife: 1.8,
+      });
+    }
+    updateFootprints(dt);
 
     for (const p of pods) {
       p.pulsePhase += dt * 2.2;
@@ -1438,6 +1474,15 @@
       puff.y += puff.vy * dt;
       puff.vx *= Math.exp(-1.1 * dt);
       puff.r += dt * 14;
+    }
+  }
+
+  function updateFootprints(dt) {
+    for (let i = footprints.length - 1; i >= 0; i--) {
+      footprints[i].life -= dt;
+      if (footprints[i].life <= 0) {
+        footprints.splice(i, 1);
+      }
     }
   }
 
@@ -1553,6 +1598,9 @@
 
     // Refill pad check
     drone.onPad = false;
+    drone.walkPhase = 0;
+    drone.stepTimer = 0;
+    drone.recoil = 0;
     for (const rp of refillPads) {
       rp.phase += dt * 2.2;
       if (dist(drone.x, drone.y, rp.x, rp.y) <= rp.r + 12) {
@@ -1565,14 +1613,16 @@
       drone.pulseCooldown = Math.max(0, drone.pulseCooldown - dt);
     }
 
-    // Cryo-beam firing logic
+    // Cryo-beam firing logic & lance recoil
     const wantsFire = input.mouseDown || input.keys.has('Space');
     if (wantsFire && drone.coolant > 1.5) {
       drone.firing = true;
+      drone.recoil = Math.min(1, drone.recoil + dt * 16);
       drone.coolant = Math.max(0, drone.coolant - CONFIG.beamCoolantDrain * dt);
       applyBeamEffects(dt);
     } else {
       drone.firing = false;
+      drone.recoil = Math.max(0, drone.recoil - dt * 10);
       const regen = drone.onPad ? CONFIG.padCoolantRegen : CONFIG.coolantRegen;
       drone.coolant = Math.min(drone.maxCoolant, drone.coolant + regen * dt);
     }
@@ -1581,17 +1631,40 @@
     }
     audio.updateBeam(drone.firing);
 
-    // Subtle drone coolant mist trail
-    if (Math.hypot(drone.vx, drone.vy) > 65 && Math.random() < 0.35) {
+    // Explorer stride animation & subtle icy footprints
+    const moveSpeed = Math.hypot(drone.vx, drone.vy);
+    if (moveSpeed > 25) {
+      drone.walkPhase += (moveSpeed / 52) * dt * 2.2;
+      drone.stepTimer -= dt;
+      if (drone.stepTimer <= 0) {
+        drone.stepTimer = clamp(0.36 - moveSpeed * 0.00055, 0.16, 0.34);
+        drone.stepSide *= -1;
+        const moveAng = Math.atan2(drone.vy, drone.vx);
+        const perpX = -Math.sin(moveAng) * 6.5 * drone.stepSide;
+        const perpY = Math.cos(moveAng) * 6.5 * drone.stepSide;
+        footprints.push({
+          x: drone.x + perpX,
+          y: drone.y + perpY,
+          angle: moveAng,
+          life: 2.0,
+          maxLife: 2.0,
+        });
+        if (footprints.length > 26) footprints.shift();
+      }
+    }
+    updateFootprints(dt);
+
+    // Subtle backpack LN2 vent mist while exploring fast
+    if (moveSpeed > 80 && Math.random() < 0.25) {
       particles.push({
-        x: drone.x - Math.cos(drone.angle) * 14 + (Math.random() - 0.5) * 6,
-        y: drone.y - Math.sin(drone.angle) * 14 + (Math.random() - 0.5) * 6,
-        vx: -drone.vx * 0.14 + (Math.random() - 0.5) * 18,
-        vy: -drone.vy * 0.14 + (Math.random() - 0.5) * 18,
-        life: 0.32,
-        maxLife: 0.32,
-        size: 2.2 + Math.random() * 1.8,
-        color: drone.onPad ? '#80ffff' : '#4ad8f5',
+        x: drone.x - Math.cos(drone.angle) * 12 + (Math.random() - 0.5) * 8,
+        y: drone.y - Math.sin(drone.angle) * 12 + (Math.random() - 0.5) * 8,
+        vx: -drone.vx * 0.12 + (Math.random() - 0.5) * 14,
+        vy: -drone.vy * 0.12 + (Math.random() - 0.5) * 14,
+        life: 0.34,
+        maxLife: 0.34,
+        size: 2.0 + Math.random() * 1.8,
+        color: drone.onPad ? '#98ffff' : '#6ae2ff',
         drag: 2.2,
       });
     }
@@ -1793,9 +1866,10 @@
   }
 
   function applyBeamEffects(dt) {
-    // Emit crisp directional LN2 spray particles
-    const nozzleX = drone.x + Math.cos(drone.angle) * 20;
-    const nozzleY = drone.y + Math.sin(drone.angle) * 20;
+    // Emit crisp directional LN2 spray particles from the explorer's lance tip
+    const nozzle = getNozzlePos();
+    const nozzleX = nozzle.x;
+    const nozzleY = nozzle.y;
 
     for (let i = 0; i < 3; i++) {
       const spread = (Math.random() - 0.5) * CONFIG.beamHalfAngle * 1.8;
@@ -1922,10 +1996,12 @@
 
     drawMachineDynamics();
     drawVentVapor();
+    drawFootprints();
     drawRefillPads();
     drawBreaches();
     drawCryoCells();
     drawPods();
+    drawExplorerHeadlamp();
     drawBeam();
     drawShockwaves();
     drawWisps();
@@ -2331,11 +2407,45 @@
     }
   }
 
+  function drawFootprints() {
+    for (const fp of footprints) {
+      const alpha = (fp.life / fp.maxLife) * 0.24;
+      ctx.save();
+      ctx.translate(fp.x, fp.y);
+      ctx.rotate(fp.angle);
+      ctx.fillStyle = `rgba(170, 238, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.roundRect(-4.5, -2.5, 9, 5, 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawExplorerHeadlamp() {
+    const beamLen = 195;
+    const lampX = drone.x + Math.cos(drone.angle) * 10;
+    const lampY = drone.y + Math.sin(drone.angle) * 10;
+    const grad = ctx.createRadialGradient(lampX, lampY, 6, lampX, lampY, beamLen);
+    grad.addColorStop(0, 'rgba(205, 248, 255, 0.22)');
+    grad.addColorStop(0.55, 'rgba(110, 224, 255, 0.08)');
+    grad.addColorStop(1, 'rgba(110, 224, 255, 0)');
+
+    ctx.save();
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(lampX, lampY);
+    ctx.arc(lampX, lampY, beamLen, drone.angle - 0.36, drone.angle + 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawBeam() {
     if (!drone.firing || state !== 'playing') return;
 
-    const nozzleX = drone.x + Math.cos(drone.angle) * 18;
-    const nozzleY = drone.y + Math.sin(drone.angle) * 18;
+    const nozzle = getNozzlePos();
+    const nozzleX = nozzle.x;
+    const nozzleY = nozzle.y;
     const grad = ctx.createRadialGradient(nozzleX, nozzleY, 6, nozzleX, nozzleY, CONFIG.beamRange);
     grad.addColorStop(0, 'rgba(220, 254, 255, 0.55)');
     grad.addColorStop(0.45, 'rgba(84, 232, 255, 0.26)');
@@ -2406,74 +2516,208 @@
   }
 
   function drawDrone() {
+    // Cryo-Tech Explorer ("Operator-07") in an insulated sub-zero suit
+    const speed = Math.hypot(drone.vx, drone.vy);
+    const moveFactor = state === 'title' ? 0.65 : clamp(speed / 190, 0, 1);
+    const stride = Math.sin(drone.walkPhase) * 6.5 * moveFactor;
+    const breathe = Math.sin(drone.thrusterPhase * 0.45) * 0.65;
+    const recoil = drone.recoil * 4;
+    const coolantRatio = clamp(drone.coolant / drone.maxCoolant, 0, 1);
+    const coolantColor = coolantRatio > 0.25 ? '#54e8ff' : '#ff4d6d';
+
     ctx.save();
     ctx.translate(drone.x, drone.y);
 
     // Grounded soft shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    ctx.ellipse(0, 10, 19, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 9, 17, 13, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // LN2 refill aura
+    // LN2 docking pad recharge aura
     if (drone.onPad) {
-      ctx.strokeStyle = 'rgba(130, 255, 255, 0.65)';
+      const pulse = Math.sin(drone.thrusterPhase) * 2.5;
+      ctx.strokeStyle = 'rgba(130, 255, 255, 0.72)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 28 + Math.sin(drone.thrusterPhase) * 2.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, 29 + pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(195, 255, 255, 0.28)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24 - pulse * 0.4, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     ctx.rotate(drone.angle);
 
-    // Rear thruster glow
-    const thrust = 0.5 + 0.5 * Math.sin(drone.thrusterPhase);
-    ctx.fillStyle = `rgba(84, 232, 255, ${0.45 + thrust * 0.35})`;
+    // 1. Insulated Explorer Boots (alternating stride underneath suit)
+    const drawBoot = (bx, by) => {
+      ctx.fillStyle = '#182b3d';
+      ctx.strokeStyle = '#6ecae6';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx - 5, by - 4, 11, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+      // Toe tread highlight
+      ctx.fillStyle = '#a8eaff';
+      ctx.fillRect(bx + 2.5, by - 2.5, 2.5, 5);
+    };
+    drawBoot(stride, -8.5);
+    drawBoot(-stride, 8.5);
+
+    // 2. Flexible Cryo-Hose connecting backpack tank to sprayer lance
+    ctx.strokeStyle = '#1a3852';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(-18, -6, 6 + thrust * 3, 3.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(-18, 6, 6 + thrust * 3, 3.2, 0, 0, Math.PI * 2);
+    ctx.moveTo(-12, 7.5);
+    ctx.quadraticCurveTo(-5, 19, 10 - recoil * 0.5, 12.5);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(110, 232, 255, 0.5)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // 3. Dual Pressurized LN2 Backpack Cryo-Tanks
+    [-6.5, 6.5].forEach((ty) => {
+      // Metallic cylinder casing
+      ctx.fillStyle = '#1b354d';
+      ctx.strokeStyle = '#7ad4ef';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-18, ty - 4.6, 12, 9.2, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Live glowing fluid level sight-bar
+      ctx.fillStyle = '#071522';
+      ctx.fillRect(-15.5, ty - 2.2, 7.2, 4.4);
+      ctx.fillStyle = coolantColor;
+      ctx.fillRect(-15.5, ty - 2.2, 7.2 * Math.max(0.12, coolantRatio), 4.4);
+    });
+
+    // Cryo-Pulse ready beacon dot between backpack tanks
+    const pulseReady = drone.pulseCooldown <= 0 && drone.coolant >= CONFIG.pulseCost;
+    ctx.fillStyle = pulseReady ? '#78f8ff' : '#355068';
+    ctx.beginPath();
+    ctx.arc(-11.5, 0, pulseReady ? 2.4 : 1.7, 0, Math.PI * 2);
     ctx.fill();
 
-    // Side stabilizers
-    ctx.fillStyle = '#183750';
-    ctx.strokeStyle = '#6fe6ff';
+    // 4. Left Forearm (stabilizes balance while walking)
+    const leftSwing = -stride * 0.45;
+    ctx.fillStyle = '#c5e2f0';
+    ctx.strokeStyle = '#1f4463';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-1 + leftSwing, -16, 14, 6.5, 3);
+    ctx.fill();
+    ctx.stroke();
+    // Insulated glove
+    ctx.fillStyle = '#204564';
+    ctx.beginPath();
+    ctx.arc(12.5 + leftSwing, -12.8, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5. Right Arm & Handheld LN2 Cryo-Sprayer Lance
+    ctx.fillStyle = '#d3edf9';
+    ctx.strokeStyle = '#1f4463';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-2 - recoil * 0.5, 9, 14, 6.8, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Lance barrel body
+    ctx.fillStyle = '#284c69';
+    ctx.strokeStyle = '#8eeeff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(7 - recoil, 6, 19, 6.2, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cooling ribs on lance
+    ctx.fillStyle = '#92efff';
+    ctx.fillRect(11 - recoil, 5.5, 2, 7.2);
+    ctx.fillRect(16 - recoil, 5.5, 2, 7.2);
+
+    // Sprayer nozzle tip glow
+    ctx.fillStyle = drone.firing ? '#ffffff' : coolantColor;
+    ctx.beginPath();
+    ctx.roundRect(24 - recoil, 6.6, 4.5, 5, 1.5);
+    ctx.fill();
+    if (drone.firing) {
+      ctx.fillStyle = 'rgba(130, 248, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(28 - recoil, 9, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 6. Heavy Insulated Torso & Shoulder Pauldrons
+    const torsoGrad = ctx.createLinearGradient(-8, -13, 10, 13);
+    torsoGrad.addColorStop(0, '#a6cde0');
+    torsoGrad.addColorStop(0.5, '#e8f7ff');
+    torsoGrad.addColorStop(1, '#79a8c2');
+    ctx.fillStyle = torsoGrad;
+    ctx.strokeStyle = '#1a3a54';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-9, -13 - breathe * 0.3, 18, 26 + breathe * 0.6, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // High-vis cyan safety shoulder stripes
+    ctx.fillStyle = '#38d6f5';
+    ctx.fillRect(-3.5, -12, 5.5, 4.2);
+    ctx.fillRect(-3.5, 7.8, 5.5, 4.2);
+
+    // Reinforced arctic collar ring
+    ctx.strokeStyle = '#294c6b';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(1, 0, 10.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 7. Cryo-Explorer Helmet & Polarized HUD Visor
+    const helmGrad = ctx.createRadialGradient(2.5, -3.5, 1.5, 1, 0, 10.5);
+    helmGrad.addColorStop(0, '#ffffff');
+    helmGrad.addColorStop(0.65, '#d5eef9');
+    helmGrad.addColorStop(1, '#6d99b5');
+    ctx.fillStyle = helmGrad;
+    ctx.strokeStyle = '#1a3954';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(-14, -17, 18, 8, 3);
-    ctx.roundRect(-14, 9, 18, 8, 3);
+    ctx.arc(1, 0, 9.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Main drone chassis
-    const bodyGrad = ctx.createLinearGradient(-14, -14, 18, 14);
-    bodyGrad.addColorStop(0, '#1e425e');
-    bodyGrad.addColorStop(1, '#eaf8ff');
-    ctx.fillStyle = bodyGrad;
+    // Dark tinted visor facing forward
+    ctx.fillStyle = '#092033';
     ctx.beginPath();
-    ctx.moveTo(20, 0);
-    ctx.lineTo(6, -13);
-    ctx.lineTo(-14, -10);
-    ctx.lineTo(-18, 0);
-    ctx.lineTo(-14, 10);
-    ctx.lineTo(6, 13);
+    ctx.ellipse(5.8, 0, 4.8, 7.2, 0, -Math.PI * 0.55, Math.PI * 0.55);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#8ef4ff';
-    ctx.lineWidth = 2;
+
+    // Glowing cyan visor reflection arc
+    ctx.strokeStyle = '#6cf3ff';
+    ctx.lineWidth = 1.9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(4.2, 0, 5.2, -0.78, 0.72);
     ctx.stroke();
 
-    // Cryo nozzle tip
-    ctx.fillStyle = '#54e8ff';
+    // Mini helmet headlamp housing
+    ctx.fillStyle = '#e6fbff';
     ctx.beginPath();
-    ctx.roundRect(14, -4, 9, 8, 2);
+    ctx.arc(9.8, 0, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Core visor indicator reflecting coolant
-    const coolantRatio = drone.coolant / drone.maxCoolant;
-    ctx.fillStyle = coolantRatio > 0.25 ? '#54e8ff' : '#ff5566';
-    ctx.beginPath();
-    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-    ctx.fill();
+    // Side comms ear-pods
+    ctx.fillStyle = '#2c5473';
+    ctx.fillRect(-1.5, -10.8, 4.5, 2.6);
+    ctx.fillRect(-1.5, 8.2, 4.5, 2.6);
 
     ctx.restore();
   }

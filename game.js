@@ -278,6 +278,14 @@
     settingsOverlay: document.getElementById('settingsOverlay'),
     titleBestScore: document.getElementById('titleBestScore'),
     pauseOverlay: document.getElementById('pauseOverlay'),
+    stageCompleteOverlay: document.getElementById('stageCompleteOverlay'),
+    stageCompleteEyebrow: document.getElementById('stageCompleteEyebrow'),
+    stageCompleteTitle: document.getElementById('stageCompleteTitle'),
+    stageCompleteSub: document.getElementById('stageCompleteSub'),
+    scScore: document.getElementById('scScore'),
+    scKilns: document.getElementById('scKilns'),
+    btnNextStage: document.getElementById('btnNextStage'),
+    btnStageMenu: document.getElementById('btnStageMenu'),
     gameOverOverlay: document.getElementById('gameOverOverlay'),
     btnStart: document.getElementById('btnStart'),
     btnHowToPlay: document.getElementById('btnHowToPlay'),
@@ -1584,6 +1592,9 @@
     ui.howToPlayOverlay.classList.toggle('overlay-visible', state === 'title' && menuView === 'howto');
     ui.settingsOverlay.classList.toggle('overlay-visible', state === 'title' && menuView === 'settings');
     ui.pauseOverlay.classList.toggle('overlay-visible', state === 'paused');
+    if (ui.stageCompleteOverlay) {
+      ui.stageCompleteOverlay.classList.toggle('overlay-visible', state === 'stagecomplete');
+    }
     ui.gameOverOverlay.classList.toggle('overlay-visible', state === 'gameover');
     ui.hud.classList.toggle('hidden', state === 'title');
     if (ui.objectivesPanel) {
@@ -1633,6 +1644,35 @@
     drone.x = ARENA.cx;
     drone.y = FLOOR_Y - drone.hh;
     openMenuView('main');
+  }
+
+  function showStageComplete(stageNum) {
+    state = 'stagecomplete';
+    drone.firing = false;
+    audio.updateBeam(false);
+    const totalKilns = kilnZones.length;
+    const regKilns = kilnZones.filter((k) => k.state === 'REGULATED').length;
+    if (stageNum === 1) {
+      ui.stageCompleteEyebrow.textContent = 'STAGE 1 STABILIZED';
+      ui.stageCompleteTitle.textContent = 'STAGE 1 COMPLETE';
+      ui.stageCompleteSub.textContent = 'All kiln zones regulated with fragile cores safe. Ready for Thermal Labyrinth?';
+      ui.btnNextStage.textContent = 'NEXT STAGE';
+      ui.btnNextStage.dataset.action = 'stage2';
+    } else {
+      ui.stageCompleteEyebrow.textContent = 'ALL VAULTS SECURED';
+      ui.stageCompleteTitle.textContent = 'VAULT CLEARED!';
+      ui.stageCompleteSub.textContent = 'You mastered both Cryogenic Storage Vaults and stabilized every pyrometer circuit.';
+      ui.btnNextStage.textContent = 'PLAY AGAIN';
+      ui.btnNextStage.dataset.action = 'restart';
+    }
+    ui.scScore.textContent = String(Math.floor(score));
+    ui.scKilns.textContent = `${regKilns}/${totalKilns}`;
+    if (Math.floor(score) > bestScore) {
+      bestScore = Math.floor(score);
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+      ui.titleBestScore.textContent = String(bestScore).padStart(5, '0');
+    }
+    setOverlayVisibility();
   }
 
   function togglePause() {
@@ -2118,27 +2158,25 @@
       }
     }
 
-    // Check Stage 1 completion: all kiln zones regulated & no fragile storage core overheated/shattered
-    if (currentStage === 1 && !stage1Completed && cycle === 1 && kilnZones.length > 0 && storageCores.length > 0) {
+    // Check Stage 1 & Stage 2 completion: all kiln zones regulated & no fragile core overheated/shattered
+    if (state === 'playing' && kilnZones.length > 0 && storageCores.length > 0) {
       const allKilnsRegulated = kilnZones.every((k) => k.state === 'REGULATED');
       const allCoresSafe = storageCores.every((c) => !c.shattered && c.temp <= c.limitTemp);
-      if (allKilnsRegulated && allCoresSafe) {
+      if (currentStage === 1 && !stage1Completed && allKilnsRegulated && allCoresSafe) {
         stage1Completed = true;
-        stageTransitionTimer = 2.6;
         score += 750;
         audio.playCycleUp();
-        showCycleBanner('STAGE 1 COMPLETE · +750');
         spawnBurst(ARENA.cx, ARENA.cy, 36, '#69ff9c', 220, 0.75, 4.2);
         spawnBurst(ARENA.cx, ARENA.cy, 24, '#54e8ff', 180, 0.65, 3.6);
-        addFloatingText(ARENA.cx, ARENA.cy - 24, 'ALL KILNS REGULATED!', '#69ff9c');
+        showStageComplete(1);
+        return;
       }
-    }
-
-    // Smoothly advance into Stage 2 after Stage 1 completion celebration
-    if (stageTransitionTimer > 0) {
-      stageTransitionTimer -= dt;
-      if (stageTransitionTimer <= 0) {
-        loadStage2();
+      if (currentStage === 2 && allKilnsRegulated && allCoresSafe && pyrometerArray.every((p) => p.matched)) {
+        score += 1200;
+        audio.playCycleUp();
+        spawnBurst(ARENA.cx, ARENA.cy, 48, '#69ff9c', 260, 0.85, 4.5);
+        showStageComplete(2);
+        return;
       }
     }
 
@@ -4485,7 +4523,21 @@
     }, 1100);
   });
 
-  // Pause, Game Over & HUD Buttons
+  // Pause, Stage Complete, Game Over & HUD Buttons
+  ui.btnNextStage.addEventListener('click', () => {
+    if (ui.btnNextStage.dataset.action === 'stage2') {
+      loadStage2();
+      state = 'playing';
+      setOverlayVisibility();
+    } else {
+      currentStage = 1;
+      startGame();
+    }
+  });
+  ui.btnStageMenu.addEventListener('click', () => {
+    currentStage = 1;
+    returnToMainMenu();
+  });
   ui.btnRestart.addEventListener('click', startGame);
   ui.btnRestartPause.addEventListener('click', startGame);
   ui.btnPauseMenu.addEventListener('click', returnToMainMenu);

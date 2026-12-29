@@ -1318,14 +1318,15 @@
       { x: 910, y: 478 - 28, w: 28, h: 28, minX: 876, maxX: 1068, speed: 135, dir: -1, phase: 4.2 },
     ];
 
-    // Reshuffled pyrometer receivers (harder indirect filament matching)
-    const stage2Receivers = [556, 460, 286, 180];
-    pyrometerArray.forEach((ch, idx) => {
-      ch.matched = false;
-      ch.mismatchFlash = 0;
-      ch.ry = stage2Receivers[idx];
-      ch.frostValue = -140 - idx * 8;
-    });
+    // Stage 2: Complex 6-channel filament color combinations & cross-arranged receivers
+    pyrometerArray = [
+      { id: 'CH-1', color: '#54e8ff', glow: 'rgba(84, 232, 255, 0.55)', ex: ARENA.x + 18, ey: 162, rx: ARENA.right - 22, ry: 556, frostValue: -158, targetValue: -196, phase: 0.0, calibrated: 0, matched: false, mismatchFlash: 0 },
+      { id: 'CH-2', color: '#ffaa3b', glow: 'rgba(255, 170, 59, 0.55)', ex: ARENA.x + 18, ey: 194, rx: ARENA.right - 22, ry: 318, frostValue: -134, targetValue: -196, phase: 1.1, calibrated: 0, matched: false, mismatchFlash: 0 },
+      { id: 'CH-3', color: '#ff56c8', glow: 'rgba(255, 86, 200, 0.55)', ex: ARENA.x + 18, ey: 226, rx: ARENA.right - 22, ry: 168, frostValue: -128, targetValue: -196, phase: 2.2, calibrated: 0, matched: false, mismatchFlash: 0 },
+      { id: 'CH-4', color: '#69ff9c', glow: 'rgba(105, 255, 156, 0.55)', ex: ARENA.x + 18, ey: 258, rx: ARENA.right - 22, ry: 486, frostValue: -146, targetValue: -196, phase: 3.3, calibrated: 0, matched: false, mismatchFlash: 0 },
+      { id: 'CH-5', color: '#ffe047', glow: 'rgba(255, 224, 71, 0.55)', ex: ARENA.x + 18, ey: 290, rx: ARENA.right - 22, ry: 244, frostValue: -142, targetValue: -196, phase: 4.4, calibrated: 0, matched: false, mismatchFlash: 0 },
+      { id: 'CH-6', color: '#a77bff', glow: 'rgba(167, 123, 255, 0.55)', ex: ARENA.x + 18, ey: 322, rx: ARENA.right - 22, ry: 404, frostValue: -136, targetValue: -196, phase: 5.5, calibrated: 0, matched: false, mismatchFlash: 0 },
+    ];
 
     // All 3 kiln zones start active and hotter in Stage 2
     kilnZones.forEach((k, idx) => {
@@ -4302,8 +4303,8 @@
       drone.jumpBufferTimer = CONFIG.jumpBufferTime;
     }
 
-    // Quick-select filament colors 1-4 during gameplay
-    if (state === 'playing' && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
+    // Quick-select filament colors 1-6 during gameplay
+    if (state === 'playing' && ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].includes(e.code)) {
       const idx = Number(e.code.replace('Digit', '')) - 1;
       if (pyrometerArray[idx] && !pyrometerArray[idx].matched) {
         selectedFilamentIndex = selectedFilamentIndex === idx ? -1 : idx;

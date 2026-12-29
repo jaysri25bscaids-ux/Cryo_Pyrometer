@@ -413,6 +413,7 @@
   let angledBumpers = [];
   let launchedFilaments = [];
   let kilnZones = [];
+  let storageCores = [];
   let footprints = [];
   let particles = [];
   let shockwaves = [];
@@ -1118,6 +1119,13 @@
       { id: 'KILN-1', channelId: 'CH-1', color: '#54e8ff', x: 256, y: FLOOR_Y - 12, w: 120, h: 12, temp: 260, minTemp: 120, maxTemp: 950, active: false, state: 'IDLE', cooldown: 0 },
       { id: 'KILN-2', channelId: 'CH-2', color: '#ffaa3b', x: 580, y: 396 - 12, w: 120, h: 12, temp: 620, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
       { id: 'KILN-3', channelId: 'CH-3', color: '#ff56c8', x: 904, y: FLOOR_Y - 12, w: 120, h: 12, temp: 510, minTemp: 120, maxTemp: 950, active: true, state: 'ACTIVE', cooldown: 0 },
+    ];
+
+    // Fragile storage cores with strict temperature limits (damaged by excessive kiln heat)
+    storageCores = [
+      { id: 'CORE-A', kilnId: 'KILN-1', x: 316, y: 478 - 22, r: 16, temp: -165, safeTemp: -196, limitTemp: -60, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-B', kilnId: 'KILN-2', x: 640, y: 222 - 22, r: 16, temp: -120, safeTemp: -196, limitTemp: -60, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
+      { id: 'CORE-C', kilnId: 'KILN-3', x: 964, y: 478 - 22, r: 16, temp: -135, safeTemp: -196, limitTemp: -60, integrity: 100, damaged: false, shattered: false, alertTimer: 0 },
     ];
 
     // Brittle frost fractures spanning key gaps (crack and break on approach or step)
@@ -1973,6 +1981,48 @@
       }
     }
 
+    // Update fragile storage cores (excessive kiln heat pushes past limitTemp and causes damage)
+    for (const sc of storageCores) {
+      if (sc.shattered) continue;
+      if (sc.alertTimer > 0) sc.alertTimer -= dt;
+
+      const kiln = kilnZones.find((k) => k.id === sc.kilnId);
+      const beamCooling = drone.firing && dist(drone.x, drone.y, sc.x, sc.y) <= CONFIG.beamRange + sc.r + 16 &&
+        Math.abs(angleDiff(drone.angle, Math.atan2(sc.y - drone.y, sc.x - drone.x))) <= CONFIG.beamHalfAngle + 0.25;
+
+      if (beamCooling) {
+        sc.temp = Math.max(sc.safeTemp, sc.temp - 48 * dt);
+        sc.integrity = Math.min(100, sc.integrity + 8 * dt);
+      } else if (kiln && (kiln.state === 'ACTIVE' || kiln.state === 'OVERHEAT')) {
+        const heatRate = kiln.state === 'OVERHEAT' ? 18 : 8.5;
+        sc.temp = Math.min(40, sc.temp + heatRate * dt);
+      } else if (kiln && (kiln.state === 'REGULATED' || kiln.state === 'IDLE')) {
+        sc.temp = Math.max(sc.safeTemp, sc.temp - 12 * dt);
+      }
+
+      // Over-limit thermal damage
+      if (sc.temp > sc.limitTemp) {
+        const excess = (sc.temp - sc.limitTemp) / 40;
+        sc.integrity = Math.max(0, sc.integrity - (7 + excess * 10) * dt);
+        sc.damaged = true;
+        if (sc.alertTimer <= 0) {
+          sc.alertTimer = 1.4;
+          audio.playPodCritical();
+          spawnBurst(sc.x, sc.y, 4, '#ff4261', 65, 0.3, 2.5);
+        }
+        if (sc.integrity <= 0) {
+          sc.shattered = true;
+          triggerShake(10, 0.35);
+          audio.playPodLost();
+          spawnBurst(sc.x, sc.y, 28, '#ff4261', 180, 0.65, 4.2);
+          spawnBurst(sc.x, sc.y, 14, '#a8f8ff', 120, 0.5, 3.0);
+          addFloatingText(sc.x, sc.y - 26, `${sc.id} SHATTERED!`, '#ff4261');
+        }
+      } else {
+        sc.damaged = sc.integrity < 70;
+      }
+    }
+
     // Update brittle frost fractures (crack on proximity, shatter, then re-freeze)
     for (const f of frostFractures) {
       const fcx = f.x + f.w * 0.5;
@@ -2472,6 +2522,7 @@
     drawLaunchedFilaments();
     drawFrozenPlatforms();
     drawKilnZones();
+    drawStorageCores();
     drawFrostFractures();
     drawStorageContainers();
     drawFootprints();
@@ -3455,6 +3506,86 @@
       ctx.fillStyle = stateColor;
       ctx.fillText(`${k.id} [${k.channelId}] · ${Math.round(k.temp)}°C · ${k.state}`, kcx, barY - 3);
 
+      ctx.restore();
+    }
+  }
+
+  function drawStorageCores() {
+    for (const sc of storageCores) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (sc.temp > sc.limitTemp ? 12 : 3.2));
+      const overLimit = sc.temp > sc.limitTemp;
+      const ratio = clamp((sc.temp - sc.safeTemp) / (sc.limitTemp - sc.safeTemp), 0, 1.35);
+
+      ctx.save();
+      if (sc.shattered) {
+        ctx.fillStyle = '#2a1d24';
+        ctx.strokeStyle = '#ff4261';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, sc.r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = '700 8px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff4261';
+        ctx.fillText('LOST', sc.x, sc.y - sc.r - 4);
+        ctx.restore();
+        continue;
+      }
+
+      const coreColor = overLimit ? '#ff4261' : (ratio > 0.7 ? '#ffaa3b' : '#54e8ff');
+      const glow = ctx.createRadialGradient(sc.x, sc.y, 2, sc.x, sc.y, sc.r + 16);
+      glow.addColorStop(0, overLimit ? `rgba(255, 66, 97, ${0.42 + pulse * 0.28})` : 'rgba(84, 232, 255, 0.28)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, sc.r + 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fragile cylindrical glass containment housing
+      ctx.fillStyle = '#0a1c2d';
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = overLimit ? 2.6 : 2;
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, sc.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner crystal core
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, sc.r * 0.5 + pulse * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(sc.x - 2.5, sc.y - 2.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fracture cracks when damaged
+      if (sc.damaged) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sc.x - 7, sc.y - 9);
+        ctx.lineTo(sc.x - 1, sc.y - 1);
+        ctx.lineTo(sc.x + 8, sc.y + 5);
+        ctx.stroke();
+      }
+
+      // Tiny integrity ring around core
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(sc.x, sc.y, sc.r + 4, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * (sc.integrity / 100));
+      ctx.stroke();
+
+      // Temperature & limit readout label
+      ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = coreColor;
+      ctx.fillText(`${sc.id} ${Math.round(sc.temp)}°/${sc.limitTemp}°`, sc.x, sc.y - sc.r - 6);
       ctx.restore();
     }
   }
